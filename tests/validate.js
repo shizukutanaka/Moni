@@ -299,6 +299,135 @@ check("maskReport masks computerName, macAddress, ipv4 and ipv6 by field",
   ["computerName", "macAddress", "ipv4", "ipv6"].every((k) => maskBody.includes(k)),
   "maskReport body missing a field");
 
+/* 8b. viewer load hardening: reject non-reports and sanitize malformed entries */
+const loadPathStart = html.indexOf("function isObjectEntry");
+const loadPathEnd = loadPathStart >= 0 ? html.indexOf("\nfunction loadSample", loadPathStart) : -1;
+const loadPathSrc = loadPathStart >= 0 && loadPathEnd > loadPathStart ? html.slice(loadPathStart, loadPathEnd) : "";
+check("index.html implements sanitizeReport and parseAndLoad guards",
+  loadPathSrc.includes("function sanitizeReport") && loadPathSrc.includes("Array.isArray(obj)") &&
+  loadPathSrc.includes('obj.format !== "moni-report"') && loadPathSrc.includes("sanitizeReport(obj)"));
+let loadApi = null, loadApiError = "";
+if (loadPathSrc) {
+  try {
+    loadApi = new Function(`
+      "use strict";
+      const state = { report: null, compare: null };
+      const banner = { textContent: "", style: {} };
+      const $ = () => banner;
+      const t = (key) => key;
+      let renders = 0;
+      function renderReport() { renders++; }
+      ${loadPathSrc}
+      return { parseAndLoad, sanitizeReport, state, banner, renderCount: () => renders };
+    `)();
+  } catch (e) {
+    loadApiError = String(e && e.message || e);
+  }
+}
+check("viewer load-path functions evaluate in isolation", !!loadApi, loadApiError);
+if (loadApi) {
+  const validLoaded = loadApi.parseAndLoad(JSON.stringify(sample));
+  check("parseAndLoad accepts a valid sample report without changing its contents",
+    validLoaded === true && JSON.stringify(loadApi.state.report) === JSON.stringify(sample) && loadApi.state.report !== sample);
+
+  const acceptedReport = loadApi.state.report;
+  const wrongFormat = JSON.parse(JSON.stringify(sample));
+  wrongFormat.format = "not-moni-report";
+  const wrongFormatResult = loadApi.parseAndLoad(JSON.stringify(wrongFormat));
+  check("parseAndLoad rejects format mismatch without changing state",
+    wrongFormatResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errFormat");
+
+  const arrayResult = loadApi.parseAndLoad(JSON.stringify([sample]));
+  check("parseAndLoad rejects an array top level without changing state",
+    arrayResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errParse");
+
+  const corrupt = JSON.parse(JSON.stringify(sample));
+  corrupt.memory.modules = [null, "bad", 42, [], ...corrupt.memory.modules];
+  corrupt.gpus = [null, "bad", 42, [], ...corrupt.gpus];
+  corrupt.network = [null, "bad", 42, [], ...corrupt.network];
+  corrupt.displays = [null, "bad", 42, [], ...corrupt.displays];
+  corrupt.peripherals = [null, "bad", 42, [], ...corrupt.peripherals];
+  corrupt.storage.physical = [null, "bad", 42, [], ...corrupt.storage.physical];
+  corrupt.storage.logical = [null, "bad", 42, [], ...corrupt.storage.logical];
+  const cleanedCorrupt = loadApi.sanitizeReport(corrupt);
+  check("sanitizeReport drops non-object array entries only",
+    JSON.stringify(cleanedCorrupt.memory.modules) === JSON.stringify(sample.memory.modules) &&
+    JSON.stringify(cleanedCorrupt.gpus) === JSON.stringify(sample.gpus) &&
+    JSON.stringify(cleanedCorrupt.network) === JSON.stringify(sample.network) &&
+    JSON.stringify(cleanedCorrupt.displays) === JSON.stringify(sample.displays) &&
+    JSON.stringify(cleanedCorrupt.peripherals) === JSON.stringify(sample.peripherals) &&
+    JSON.stringify(cleanedCorrupt.storage.physical) === JSON.stringify(sample.storage.physical) &&
+    JSON.stringify(cleanedCorrupt.storage.logical) === JSON.stringify(sample.storage.logical));
+
+  const corruptLoaded = loadApi.parseAndLoad(JSON.stringify(corrupt));
+  check("parseAndLoad stores a sanitized report for malformed array entries",
+    corruptLoaded === true && JSON.stringify(loadApi.state.report.memory.modules) === JSON.stringify(sample.memory.modules) &&
+    JSON.stringify(loadApi.state.report.storage.physical) === JSON.stringify(sample.storage.physical));
+
+  const malformedSections = JSON.parse(JSON.stringify(sample));
+  malformedSections.system = "broken";
+  malformedSections.cpu = 42;
+  malformedSections.memory = "broken";
+  malformedSections.motherboard = ["broken"];
+  malformedSections.storage = "broken";
+  malformedSections.battery = "broken";
+  malformedSections.gpus = "broken";
+  malformedSections.network = 42;
+  malformedSections.displays = null;
+  malformedSections.peripherals = { broken: true };
+  const cleanedSections = loadApi.sanitizeReport(malformedSections);
+  check("sanitizeReport normalizes malformed sections and array fields",
+    JSON.stringify(cleanedSections.system) === "{}" &&
+    JSON.stringify(cleanedSections.cpu) === "{}" &&
+    JSON.stringify(cleanedSections.motherboard) === "{}" &&
+    Array.isArray(cleanedSections.memory.modules) && cleanedSections.memory.modules.length === 0 &&
+    Array.isArray(cleanedSections.storage.physical) && cleanedSections.storage.physical.length === 0 &&
+    Array.isArray(cleanedSections.storage.logical) && cleanedSections.storage.logical.length === 0 &&
+    ["gpus", "network", "displays", "peripherals"].every((k) => Array.isArray(cleanedSections[k]) && cleanedSections[k].length === 0) &&
+    cleanedSections.battery === null);
+
+  const badIp = JSON.parse(JSON.stringify(sample));
+  badIp.network = [{ name: "eth", ipv4: "192.0.2.1", ipv6: 42 }, ...badIp.network];
+  const cleanedIp = loadApi.sanitizeReport(badIp);
+  check("sanitizeReport normalizes non-array ipv4/ipv6 to empty arrays",
+    Array.isArray(cleanedIp.network[0].ipv4) && cleanedIp.network[0].ipv4.length === 0 &&
+    Array.isArray(cleanedIp.network[0].ipv6) && cleanedIp.network[0].ipv6.length === 0 &&
+    JSON.stringify(cleanedIp.network.slice(1)) === JSON.stringify(sample.network));
+
+  const renderStart = html.indexOf("const isNil =");
+  const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
+  const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
+  const maskFnStart = html.indexOf("function maskReport");
+  const maskFnEnd = maskFnStart >= 0 ? html.indexOf("\nfunction renderReport", maskFnStart) : -1;
+  const maskFnSrc = maskFnStart >= 0 && maskFnEnd > maskFnStart ? html.slice(maskFnStart, maskFnEnd) : "";
+  let renderApi = null, renderApiError = "";
+  try {
+    renderApi = new Function(`
+      "use strict";
+      const t = (key) => key;
+      ${renderSrc}
+      ${maskFnSrc}
+      return { buildSections, flattenReport, maskReport };
+    `)();
+  } catch (e) {
+    renderApiError = String(e && e.message || e);
+  }
+  check("viewer rendering functions evaluate in isolation", !!renderApi, renderApiError);
+  if (renderApi) {
+    let renderError = "";
+    try {
+      renderApi.buildSections(cleanedCorrupt);
+      renderApi.flattenReport(cleanedCorrupt);
+      renderApi.maskReport(cleanedCorrupt);
+      renderApi.buildSections(cleanedIp);
+      renderApi.flattenReport(cleanedIp);
+    } catch (e) {
+      renderError = String(e && e.message || e);
+    }
+    check("rendering paths do not throw for a sanitized corrupt report", renderError === "", renderError);
+  }
+}
+
 /* 9. collect-mac.sh (macOS collector) */
 const macPath = path.join(root, "collect-mac.sh");
 check("collect-mac.sh exists", fs.existsSync(macPath));
