@@ -903,6 +903,37 @@ function renderReport() {
 }
 
 /* ---------- load paths ---------- */
+function isObjectEntry(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function asObjectSection(v) {
+  return isObjectEntry(v) ? { ...v } : {};
+}
+function asObjectArray(v) {
+  return (Array.isArray(v) ? v : []).filter(isObjectEntry);
+}
+function sanitizeReport(rep) {
+  const out = { ...rep };
+  ["system", "cpu", "motherboard"].forEach((key) => { out[key] = asObjectSection(rep[key]); });
+
+  const memory = asObjectSection(rep.memory);
+  memory.modules = asObjectArray(memory.modules);
+  out.memory = memory;
+
+  const storage = asObjectSection(rep.storage);
+  storage.physical = asObjectArray(storage.physical);
+  storage.logical = asObjectArray(storage.logical);
+  out.storage = storage;
+
+  ["gpus", "displays", "peripherals"].forEach((key) => { out[key] = asObjectArray(rep[key]); });
+  out.network = asObjectArray(rep.network).map((n) => ({
+    ...n,
+    ipv4: Array.isArray(n.ipv4) ? n.ipv4 : [],
+    ipv6: Array.isArray(n.ipv6) ? n.ipv6 : []
+  }));
+  out.battery = isObjectEntry(rep.battery) ? { ...rep.battery } : null;
+  return out;
+}
 function showError(msg) {
   const b = $("errBanner");
   b.textContent = msg;
@@ -917,9 +948,9 @@ function parseAndLoad(text) {
     showError(t("errParse"));
     return false;
   }
-  if (!obj || typeof obj !== "object") { showError(t("errParse")); return false; }
-  if (obj.format !== "moni-report") showError(t("errFormat"));
-  state.report = obj;
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) { showError(t("errParse")); return false; }
+  if (obj.format !== "moni-report") { showError(t("errFormat")); return false; }
+  state.report = sanitizeReport(obj);
   state.compare = null;
   renderReport();
   return true;
@@ -1033,7 +1064,7 @@ $("compareFileInput").addEventListener("change", (e) => {
       return;
     }
     showError("");
-    setCompare(state.report, obj);
+    setCompare(state.report, sanitizeReport(obj));
   };
   reader.readAsText(f);
   e.target.value = "";
@@ -1094,7 +1125,7 @@ window.addEventListener("drop", (e) => {
 
 /* Test hooks (used by tests/ui-test; harmless in normal use). */
 window.Moni = {
-  loadReport: (obj) => { state.report = obj; state.compare = null; renderReport(); },
+  loadReport: (obj) => { state.report = isObjectEntry(obj) ? sanitizeReport(obj) : obj; state.compare = null; renderReport(); },
   parseAndLoad,
   loadSample,
   setLang,
