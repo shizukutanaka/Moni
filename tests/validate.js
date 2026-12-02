@@ -394,6 +394,42 @@ if (loadApi) {
     Array.isArray(cleanedIp.network[0].ipv6) && cleanedIp.network[0].ipv6.length === 0 &&
     JSON.stringify(cleanedIp.network.slice(1)) === JSON.stringify(sample.network));
 
+  const makeObjects = (count, prefix) => Array.from({ length: count }, (_, i) => ({ name: prefix + "-" + i }));
+  const oversized = JSON.parse(JSON.stringify(sample));
+  oversized.memory.modules = makeObjects(5000, "memory-module");
+  oversized.storage.physical = makeObjects(5000, "storage-physical");
+  oversized.storage.logical = makeObjects(5000, "storage-logical");
+  oversized.gpus = makeObjects(5000, "gpu");
+  oversized.displays = makeObjects(5000, "display");
+  oversized.peripherals = makeObjects(5000, "peripheral");
+  oversized.network = makeObjects(2000, "network");
+  oversized.network[0].ipv4 = Array.from({ length: 5000 }, (_, i) => "192.0.2." + (i % 256));
+  oversized.network[0].ipv6 = Array.from({ length: 5000 }, (_, i) => "2001:db8::" + i.toString(16));
+  const cleanedOversized = loadApi.sanitizeReport(oversized);
+  check("sanitizeReport caps array counts and keeps leading entries",
+    cleanedOversized.memory.modules.length === 128 && cleanedOversized.memory.modules[0].name === "memory-module-0" &&
+    cleanedOversized.storage.physical.length === 256 && cleanedOversized.storage.physical[0].name === "storage-physical-0" &&
+    cleanedOversized.storage.logical.length === 256 && cleanedOversized.storage.logical[0].name === "storage-logical-0" &&
+    cleanedOversized.gpus.length === 64 && cleanedOversized.gpus[0].name === "gpu-0" &&
+    cleanedOversized.displays.length === 64 && cleanedOversized.displays[0].name === "display-0" &&
+    cleanedOversized.peripherals.length === 512 && cleanedOversized.peripherals[0].name === "peripheral-0" &&
+    cleanedOversized.network.length === 128 && cleanedOversized.network[0].name === "network-0" &&
+    cleanedOversized.network[0].ipv4.length === 64 && cleanedOversized.network[0].ipv4[0] === "192.0.2.0" &&
+    cleanedOversized.network[0].ipv6.length === 64 && cleanedOversized.network[0].ipv6[0] === "2001:db8::0");
+
+  const oversizedLoaded = loadApi.parseAndLoad(JSON.stringify(oversized));
+  check("parseAndLoad applies array count limits",
+    oversizedLoaded === true &&
+    loadApi.state.report.memory.modules.length === 128 && loadApi.state.report.memory.modules[0].name === "memory-module-0" &&
+    loadApi.state.report.storage.physical.length === 256 && loadApi.state.report.storage.physical[0].name === "storage-physical-0" &&
+    loadApi.state.report.storage.logical.length === 256 && loadApi.state.report.storage.logical[0].name === "storage-logical-0" &&
+    loadApi.state.report.gpus.length === 64 && loadApi.state.report.gpus[0].name === "gpu-0" &&
+    loadApi.state.report.displays.length === 64 && loadApi.state.report.displays[0].name === "display-0" &&
+    loadApi.state.report.peripherals.length === 512 && loadApi.state.report.peripherals[0].name === "peripheral-0" &&
+    loadApi.state.report.network.length === 128 && loadApi.state.report.network[0].name === "network-0" &&
+    loadApi.state.report.network[0].ipv4.length === 64 && loadApi.state.report.network[0].ipv4[0] === "192.0.2.0" &&
+    loadApi.state.report.network[0].ipv6.length === 64 && loadApi.state.report.network[0].ipv6[0] === "2001:db8::0");
+
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
