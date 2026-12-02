@@ -56,7 +56,7 @@ app.whenReady().then(async () => {
       titles: Array.from(document.querySelectorAll('#cards .card h3')).map(h => h.textContent),
       bodyText: document.getElementById('cards').textContent,
       sampleBanner: document.getElementById('sampleBanner').style.display !== 'none',
-      exportEnabled: !document.getElementById('btnExportTxt').disabled
+      exportEnabled: !document.getElementById('btnExportTxt').disabled && !document.getElementById('btnExportBiosman').disabled
     })`);
     check("T3 sample renders 10 category cards", s.cards === 10, "cards=" + s.cards);
     const wantTitles = ["システム概要", "CPU", "メモリ", "GPU", "マザーボード", "ストレージ", "ネットワーク", "ディスプレイ", "バッテリー", "USB / 周辺デバイス"];
@@ -73,6 +73,14 @@ app.whenReady().then(async () => {
     check("T11 text export contains sections and values",
       typeof txt === "string" && txt.includes("[メモリ]") && txt.includes("DDR5") && txt.includes("SAMPLE-DESKTOP") && txt.includes("[バッテリー]"),
       (txt || "").slice(0, 80));
+
+    const biosmanTxt = await js(`window.Moni.buildBiosmanExport()`);
+    const expectedBiosmanTxt = "BASEBOARD_MANUFACTURER=Sample Board Works\n" +
+      "BASEBOARD_PRODUCT=SBW Z790 SAMPLE\n" +
+      "BIOS_VERSION=1.20\n" +
+      "BIOS_RELEASEDATE=2025-09-12\n";
+    check("T21 BIOSMAN export writes the four paste-import keys",
+      biosmanTxt === expectedBiosmanTxt, JSON.stringify(biosmanTxt));
 
     /* Search filter */
     await js(`{ const i = document.getElementById('searchInput'); i.value = 'DDR5'; i.dispatchEvent(new Event('input')); 'ok' }`);
