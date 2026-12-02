@@ -928,11 +928,13 @@ function asCappedObjectArray(v, limit) {
 }
 const MAX_STRING_LENGTH = 512;
 const MAX_STRING_DEPTH = 8;
+const MAX_OBJECT_KEYS = 256;
 function capStringLengths(value, depth) {
   if (typeof value === "string") {
     return value.length > MAX_STRING_LENGTH ? value.slice(0, MAX_STRING_LENGTH) : value;
   }
-  if (depth >= MAX_STRING_DEPTH || value === null || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= MAX_STRING_DEPTH) return null;
   if (Array.isArray(value)) {
     let arrayChanged = false;
     const outArray = value.map((item) => {
@@ -944,7 +946,9 @@ function capStringLengths(value, depth) {
   }
   let objectChanged = false;
   const out = {};
-  Object.keys(value).forEach((key) => {
+  const keys = Object.keys(value);
+  if (keys.length > MAX_OBJECT_KEYS) objectChanged = true;
+  keys.slice(0, MAX_OBJECT_KEYS).forEach((key) => {
     const capped = capStringLengths(value[key], depth + 1);
     if (capped !== value[key]) objectChanged = true;
     out[key] = capped;
