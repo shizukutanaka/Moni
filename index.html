@@ -926,6 +926,31 @@ const ARRAY_COUNT_LIMITS = {
 function asCappedObjectArray(v, limit) {
   return asObjectArray(v).slice(0, limit);
 }
+const MAX_STRING_LENGTH = 512;
+const MAX_STRING_DEPTH = 8;
+function capStringLengths(value, depth) {
+  if (typeof value === "string") {
+    return value.length > MAX_STRING_LENGTH ? value.slice(0, MAX_STRING_LENGTH) : value;
+  }
+  if (depth >= MAX_STRING_DEPTH || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    let arrayChanged = false;
+    const outArray = value.map((item) => {
+      const capped = capStringLengths(item, depth + 1);
+      if (capped !== item) arrayChanged = true;
+      return capped;
+    });
+    return arrayChanged ? outArray : value;
+  }
+  let objectChanged = false;
+  const out = {};
+  Object.keys(value).forEach((key) => {
+    const capped = capStringLengths(value[key], depth + 1);
+    if (capped !== value[key]) objectChanged = true;
+    out[key] = capped;
+  });
+  return objectChanged ? out : value;
+}
 function sanitizeReport(rep) {
   const out = { ...rep };
   ["system", "cpu", "motherboard"].forEach((key) => { out[key] = asObjectSection(rep[key]); });
@@ -948,7 +973,7 @@ function sanitizeReport(rep) {
     ipv6: (Array.isArray(n.ipv6) ? n.ipv6 : []).slice(0, ARRAY_COUNT_LIMITS.networkIpv6)
   }));
   out.battery = isObjectEntry(rep.battery) ? { ...rep.battery } : null;
-  return out;
+  return capStringLengths(out, 0);
 }
 function showError(msg) {
   const b = $("errBanner");

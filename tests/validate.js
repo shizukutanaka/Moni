@@ -430,6 +430,34 @@ if (loadApi) {
     loadApi.state.report.network[0].ipv4.length === 64 && loadApi.state.report.network[0].ipv4[0] === "192.0.2.0" &&
     loadApi.state.report.network[0].ipv6.length === 64 && loadApi.state.report.network[0].ipv6[0] === "2001:db8::0");
 
+  const longText = "0123456789abcdef".repeat(62500);
+  const longStrings = JSON.parse(JSON.stringify(sample));
+  longStrings.system.computerName = longText;
+  longStrings.peripherals.forEach((p) => {
+    p.name = longText;
+    p.description = longText;
+  });
+  longStrings.network[0].ipv4 = longStrings.network[0].ipv4.map(() => longText);
+  const collectStrings = (v, out = []) => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach((item) => collectStrings(item, out));
+    else if (v !== null && typeof v === "object") Object.keys(v).forEach((k) => collectStrings(v[k], out));
+    return out;
+  };
+  const cleanedLongStrings = loadApi.sanitizeReport(longStrings);
+  check("sanitizeReport caps string lengths and keeps leading characters",
+    collectStrings(cleanedLongStrings).every((v) => v.length <= 512) &&
+    cleanedLongStrings.system.computerName === longText.slice(0, 512) &&
+    cleanedLongStrings.peripherals.every((p) => p.name === longText.slice(0, 512) && p.description === longText.slice(0, 512)) &&
+    cleanedLongStrings.network[0].ipv4.every((ip) => ip === longText.slice(0, 512)));
+
+  const longStringsLoaded = loadApi.parseAndLoad(JSON.stringify(longStrings));
+  check("parseAndLoad applies string length limits",
+    longStringsLoaded === true &&
+    loadApi.state.report.system.computerName === longText.slice(0, 512) &&
+    loadApi.state.report.peripherals.every((p) => p.name === longText.slice(0, 512) && p.description === longText.slice(0, 512)) &&
+    loadApi.state.report.network[0].ipv4.every((ip) => ip === longText.slice(0, 512)));
+
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
