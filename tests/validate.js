@@ -458,6 +458,46 @@ if (loadApi) {
     loadApi.state.report.peripherals.every((p) => p.name === longText.slice(0, 512) && p.description === longText.slice(0, 512)) &&
     loadApi.state.report.network[0].ipv4.every((ip) => ip === longText.slice(0, 512)));
 
+  const veryLongText = "x".repeat(100000);
+  let deepNested = { payload: veryLongText };
+  for (let i = 0; i < 12; i++) deepNested = { next: deepNested };
+  const wideValue = "w".repeat(500);
+  const wideObject = {};
+  for (let i = 0; i < 20000; i++) wideObject["key" + i] = wideValue;
+  const extremeReport = JSON.parse(JSON.stringify(sample));
+  extremeReport.extraDeep = deepNested;
+  extremeReport.extraWide = wideObject;
+  const collectObjectKeyCounts = (v, out = []) => {
+    if (Array.isArray(v)) v.forEach((item) => collectObjectKeyCounts(item, out));
+    else if (v !== null && typeof v === "object") {
+      out.push(Object.keys(v).length);
+      Object.keys(v).forEach((k) => collectObjectKeyCounts(v[k], out));
+    }
+    return out;
+  };
+  const cleanedExtreme = loadApi.sanitizeReport(extremeReport);
+  const cleanedExtremeJson = JSON.stringify(cleanedExtreme);
+  check("sanitizeReport prunes deep subtrees and caps object keys",
+    collectStrings(cleanedExtreme).every((v) => v.length <= 512) &&
+    collectObjectKeyCounts(cleanedExtreme).every((count) => count <= 256) &&
+    cleanedExtreme.extraDeep.next.next.next.next.next.next.next === null &&
+    Object.keys(cleanedExtreme.extraWide).length === 256 &&
+    cleanedExtreme.extraWide.key0 === wideValue &&
+    cleanedExtremeJson.length < 150000,
+    "json length: " + cleanedExtremeJson.length);
+
+  const extremeLoaded = loadApi.parseAndLoad(JSON.stringify(extremeReport));
+  const loadedExtremeJson = JSON.stringify(loadApi.state.report);
+  check("parseAndLoad prunes deep subtrees and caps object keys",
+    extremeLoaded === true &&
+    collectStrings(loadApi.state.report).every((v) => v.length <= 512) &&
+    collectObjectKeyCounts(loadApi.state.report).every((count) => count <= 256) &&
+    loadApi.state.report.extraDeep.next.next.next.next.next.next.next === null &&
+    Object.keys(loadApi.state.report.extraWide).length === 256 &&
+    loadApi.state.report.extraWide.key0 === wideValue &&
+    loadedExtremeJson.length < 150000,
+    "json length: " + loadedExtremeJson.length);
+
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
