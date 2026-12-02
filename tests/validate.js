@@ -299,6 +299,52 @@ check("maskReport masks computerName, macAddress, ipv4 and ipv6 by field",
   ["computerName", "macAddress", "ipv4", "ipv6"].every((k) => maskBody.includes(k)),
   "maskReport body missing a field");
 
+check("index.html implements BIOSMAN paste-import export",
+  html.includes("function buildBiosmanExport") && html.includes('id="btnExportBiosman"') &&
+  html.includes("biosman-import.txt") && html.includes('data-i18n="btnExportBiosman"'));
+const biosmanFnStart = html.indexOf("function buildBiosmanExport");
+const biosmanFnEnd = biosmanFnStart >= 0 ? html.indexOf("\nfunction download", biosmanFnStart) : -1;
+const biosmanFnSrc = biosmanFnStart >= 0 && biosmanFnEnd > biosmanFnStart ? html.slice(biosmanFnStart, biosmanFnEnd) : "";
+let biosmanApi = null, biosmanApiError = "";
+if (biosmanFnSrc) {
+  try {
+    biosmanApi = new Function(`
+      "use strict";
+      const state = { report: null };
+      const isNil = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+      ${biosmanFnSrc}
+      return { buildBiosmanExport };
+    `)();
+  } catch (e) {
+    biosmanApiError = String(e && e.message || e);
+  }
+}
+check("BIOSMAN export function evaluates in isolation", !!biosmanApi, biosmanApiError);
+if (biosmanApi) {
+  const expectedBiosman = "BASEBOARD_MANUFACTURER=Sample Board Works\n" +
+    "BASEBOARD_PRODUCT=SBW Z790 SAMPLE\n" +
+    "BIOS_VERSION=1.20\n" +
+    "BIOS_RELEASEDATE=2025-09-12\n";
+  check("BIOSMAN export writes the four expected KEY=VALUE lines",
+    biosmanApi.buildBiosmanExport(sample) === expectedBiosman,
+    JSON.stringify(biosmanApi.buildBiosmanExport(sample)));
+
+  const sparse = JSON.parse(JSON.stringify(sample));
+  sparse.motherboard = { manufacturer: null, product: undefined, biosVersion: null, biosDate: null };
+  const expectedSparse = "BASEBOARD_MANUFACTURER=\nBASEBOARD_PRODUCT=\nBIOS_VERSION=\nBIOS_RELEASEDATE=\n";
+  check("BIOSMAN export keeps missing values empty without guessing",
+    biosmanApi.buildBiosmanExport(sparse) === expectedSparse,
+    JSON.stringify(biosmanApi.buildBiosmanExport(sparse)));
+
+  const multiline = JSON.parse(JSON.stringify(sample));
+  multiline.motherboard.product = "Board line 1\r\nBoard line 2";
+  const multilineOut = biosmanApi.buildBiosmanExport(multiline);
+  check("BIOSMAN export flattens value line breaks so every key stays on one line",
+    multilineOut.trimEnd().split("\n").length === 4 &&
+    multilineOut.includes("BASEBOARD_PRODUCT=Board line 1 Board line 2\n"),
+    JSON.stringify(multilineOut));
+}
+
 /* 8b. viewer load hardening: reject non-reports and sanitize malformed entries */
 const loadPathStart = html.indexOf("function isObjectEntry");
 const loadPathEnd = loadPathStart >= 0 ? html.indexOf("\nfunction loadSample", loadPathStart) : -1;

@@ -135,6 +135,7 @@ footer{max-width:1080px; margin:0 auto; padding:0 16px 30px; color:var(--faint);
       <button class="btn" id="btnSample" data-i18n="btnSample"></button>
       <button class="btn" id="btnExportTxt" data-i18n="btnExportTxt" disabled></button>
       <button class="btn" id="btnExportJson" data-i18n="btnExportJson" disabled></button>
+      <button class="btn" id="btnExportBiosman" data-i18n="btnExportBiosman" disabled></button>
       <button class="btn" id="btnShareExport" data-i18n="btnShare" disabled></button>
       <select class="langsel" id="langSel" aria-label="Language">
         <option value="ja">日本語</option>
@@ -227,6 +228,7 @@ const I18N = {
     btnSample: "サンプルを表示",
     btnExportTxt: "テキストで書き出し",
     btnExportJson: "JSON で書き出し",
+    btnExportBiosman: "BIOSMAN 用に書き出し",
     dropHere: "ここに moni-report.json をドロップ",
     honestNotice: "Moni は「見る」だけのツールです。監視・常駐はせず、外部への送信も一切しません。表示されるのは、あなたが読み込んだファイルの内容だけです。取れなかった項目は「取得不可」と正直に表示します。無料で、仕事（商用利用）でもそのまま使えます（MIT ライセンス）。インストールも管理者権限も不要です。",
     sampleBanner: "これは表示確認用のサンプルデータです。実在しない架空の PC の情報です。",
@@ -345,6 +347,7 @@ const I18N = {
     btnSample: "Show sample",
     btnExportTxt: "Export as text",
     btnExportJson: "Export as JSON",
+    btnExportBiosman: "Export for BIOSMAN",
     dropHere: "Drop moni-report.json here",
     honestNotice: "Moni only displays information. It does not monitor, run in the background, or send anything anywhere. You only see the contents of the file you loaded. Items that could not be collected are honestly shown as \"Unavailable\". It is free for commercial use too (MIT license), and needs no installation or administrator rights.",
     sampleBanner: "This is sample data for display verification. It describes a fictional PC that does not exist.",
@@ -897,6 +900,7 @@ function renderReport() {
   $("reportArea").style.display = "block";
   $("btnExportTxt").disabled = false;
   $("btnExportJson").disabled = false;
+  $("btnExportBiosman").disabled = false;
   $("btnShareExport").disabled = false;
   renderDiff();
   applySearch();
@@ -1051,6 +1055,19 @@ function buildTextExport(repOverride, opts) {
   });
   return lines.join("\n");
 }
+
+function buildBiosmanExport(repOverride) {
+  const rep = repOverride || state.report;
+  if (!rep) return "";
+  const mb = rep.motherboard || {};
+  const value = (v) => isNil(v) ? "" : String(v).replace(/[\r\n]+/g, " ").trim();
+  return [
+    "BASEBOARD_MANUFACTURER=" + value(mb.manufacturer),
+    "BASEBOARD_PRODUCT=" + value(mb.product),
+    "BIOS_VERSION=" + value(mb.biosVersion),
+    "BIOS_RELEASEDATE=" + value(mb.biosDate)
+  ].join("\n") + "\n";
+}
 function download(filename, text, mime) {
   const blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
   const a = document.createElement("a");
@@ -1094,6 +1111,7 @@ $("btnPasteLoad").addEventListener("click", () => {
 $("pasteModal").addEventListener("click", (e) => { if (e.target === $("pasteModal")) $("pasteModal").style.display = "none"; });
 $("btnExportTxt").addEventListener("click", () => download("moni-report.txt", buildTextExport()));
 $("btnExportJson").addEventListener("click", () => download("moni-report.json", JSON.stringify(state.report, null, 2), "application/json;charset=utf-8"));
+$("btnExportBiosman").addEventListener("click", () => download("biosman-import.txt", buildBiosmanExport()));
 
 /* ---------- compare wiring ---------- */
 $("btnCompare").addEventListener("click", () => $("compareFileInput").click());
@@ -1175,6 +1193,7 @@ window.Moni = {
   loadSample,
   setLang,
   buildTextExport,
+  buildBiosmanExport,
   getReport: () => state.report,
   diffReports,
   maskReport,
