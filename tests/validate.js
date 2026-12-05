@@ -544,6 +544,29 @@ if (loadApi) {
     loadedExtremeJson.length < 150000,
     "json length: " + loadedExtremeJson.length);
 
+  const hugeArrayReport = JSON.parse(JSON.stringify(sample));
+  hugeArrayReport.extraHuge = Array.from({ length: 1000 }, (_, i) => ({ name: "extra-" + i }));
+  hugeArrayReport.extraHuge[0].values = Array.from({ length: 1000 }, (_, i) => "value-" + i);
+  hugeArrayReport.system.nestedHuge = Array.from({ length: 1000 }, (_, i) => "nested-" + i);
+  hugeArrayReport.extraWithinLimit = Array.from({ length: 16 }, (_, i) => ({ name: "within-" + i }));
+  hugeArrayReport.system.nestedWithinLimit = Array.from({ length: 16 }, (_, i) => "nested-within-" + i);
+  const cleanedHugeArrays = loadApi.sanitizeReport(hugeArrayReport);
+  check("sanitizeReport caps unknown and nested array lengths",
+    cleanedHugeArrays.extraHuge.length === 512 && cleanedHugeArrays.extraHuge[0].name === "extra-0" &&
+    cleanedHugeArrays.extraHuge[0].values.length === 512 && cleanedHugeArrays.extraHuge[0].values[0] === "value-0" &&
+    cleanedHugeArrays.system.nestedHuge.length === 512 && cleanedHugeArrays.system.nestedHuge[0] === "nested-0" &&
+    JSON.stringify(cleanedHugeArrays.extraWithinLimit) === JSON.stringify(hugeArrayReport.extraWithinLimit) &&
+    JSON.stringify(cleanedHugeArrays.system.nestedWithinLimit) === JSON.stringify(hugeArrayReport.system.nestedWithinLimit));
+
+  const hugeArraysLoaded = loadApi.parseAndLoad(JSON.stringify(hugeArrayReport));
+  check("parseAndLoad applies generic array length limits",
+    hugeArraysLoaded === true &&
+    loadApi.state.report.extraHuge.length === 512 && loadApi.state.report.extraHuge[0].name === "extra-0" &&
+    loadApi.state.report.extraHuge[0].values.length === 512 && loadApi.state.report.extraHuge[0].values[0] === "value-0" &&
+    loadApi.state.report.system.nestedHuge.length === 512 && loadApi.state.report.system.nestedHuge[0] === "nested-0" &&
+    JSON.stringify(loadApi.state.report.extraWithinLimit) === JSON.stringify(hugeArrayReport.extraWithinLimit) &&
+    JSON.stringify(loadApi.state.report.system.nestedWithinLimit) === JSON.stringify(hugeArrayReport.system.nestedWithinLimit));
+
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
