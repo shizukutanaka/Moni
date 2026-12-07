@@ -247,6 +247,7 @@ const I18N = {
     metaCollector: "収集元",
     errParse: "JSON として読み取れませんでした。ファイルの内容を確認してください。",
     errFormat: "moni-report 形式ではない可能性があります（format フィールドが一致しません）。表示は試みます。",
+    errVersion: "対応していないバージョンの moni-report です（version が 1 ではありません）。",
     na: "取得不可",
     catSystem: "システム概要",
     catCpu: "CPU",
@@ -366,6 +367,7 @@ const I18N = {
     metaCollector: "Collector",
     errParse: "Could not parse the input as JSON. Please check the file contents.",
     errFormat: "This may not be a moni-report file (the format field does not match). Trying to display it anyway.",
+    errVersion: "Unsupported moni-report version (version is not 1).",
     na: "Unavailable",
     catSystem: "System",
     catCpu: "CPU",
@@ -1001,6 +1003,7 @@ function parseAndLoad(text) {
   }
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) { showError(t("errParse")); return false; }
   if (obj.format !== "moni-report") { showError(t("errFormat")); return false; }
+  if (obj.version !== 1) { showError(t("errVersion")); return false; }
   state.report = sanitizeReport(obj);
   state.compare = null;
   renderReport();
@@ -1124,7 +1127,7 @@ $("compareFileInput").addEventListener("change", (e) => {
   reader.onload = () => {
     let obj = null;
     try { obj = JSON.parse(String(reader.result || "").replace(/^\uFEFF/, "")); } catch (err) { obj = null; }
-    if (!obj || typeof obj !== "object" || obj.format !== "moni-report" || !state.report) {
+    if (!obj || typeof obj !== "object" || obj.format !== "moni-report" || obj.version !== 1 || !state.report) {
       showError(t("errCompare"));
       return;
     }
