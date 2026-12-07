@@ -383,6 +383,24 @@ if (loadApi) {
   check("parseAndLoad rejects format mismatch without changing state",
     wrongFormatResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errFormat");
 
+  const version999 = JSON.parse(JSON.stringify(sample));
+  version999.version = 999;
+  const version999Result = loadApi.parseAndLoad(JSON.stringify(version999));
+  check("parseAndLoad rejects version 999 without changing state",
+    version999Result === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errVersion");
+
+  const missingVersion = JSON.parse(JSON.stringify(sample));
+  delete missingVersion.version;
+  const missingVersionResult = loadApi.parseAndLoad(JSON.stringify(missingVersion));
+  check("parseAndLoad rejects a missing version without changing state",
+    missingVersionResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errVersion");
+
+  const stringVersion = JSON.parse(JSON.stringify(sample));
+  stringVersion.version = "1";
+  const stringVersionResult = loadApi.parseAndLoad(JSON.stringify(stringVersion));
+  check("parseAndLoad rejects a string version without changing state",
+    stringVersionResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errVersion");
+
   const arrayResult = loadApi.parseAndLoad(JSON.stringify([sample]));
   check("parseAndLoad rejects an array top level without changing state",
     arrayResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errParse");
