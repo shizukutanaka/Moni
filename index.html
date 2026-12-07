@@ -588,8 +588,9 @@ function buildSections(rep) {
   }) });
   const logicalRows = [];
   (st.logical || []).forEach((d) => {
-    const usedPct = (!isNil(d.totalBytes) && !isNil(d.freeBytes) && d.totalBytes > 0)
-      ? Math.round((1 - d.freeBytes / d.totalBytes) * 100) : null;
+    const validSizes = typeof d.totalBytes === "number" && Number.isFinite(d.totalBytes) && d.totalBytes > 0 &&
+      typeof d.freeBytes === "number" && Number.isFinite(d.freeBytes) && d.freeBytes >= 0 && d.freeBytes <= d.totalBytes;
+    const usedPct = validSizes ? Math.round((1 - d.freeBytes / d.totalBytes) * 100) : null;
     logicalRows.push({ ...row(t("fDrive"), d.drive + (d.label ? " (" + d.label + ")" : "")), bar: usedPct });
     logicalRows.push(row(t("fFileSystem"), d.fileSystem));
     logicalRows.push(row(t("fSize"), fmtBytes(d.totalBytes)));
@@ -627,8 +628,10 @@ function buildSections(rep) {
     battGroups = [{ rows: [{ label: t("catBattery"), display: t("noBattery"), na: false, search: ("battery " + t("noBattery")).toLowerCase(), plain: true }] }];
   } else {
     const b = rep.battery;
-    const health = (!isNil(b.designCapacityMWh) && !isNil(b.fullChargeCapacityMWh) && b.designCapacityMWh > 0)
-      ? Math.round(b.fullChargeCapacityMWh / b.designCapacityMWh * 100) + " %" : null;
+    const validCapacities = typeof b.designCapacityMWh === "number" && Number.isFinite(b.designCapacityMWh) && b.designCapacityMWh > 0 &&
+      typeof b.fullChargeCapacityMWh === "number" && Number.isFinite(b.fullChargeCapacityMWh) && b.fullChargeCapacityMWh >= 0;
+    const healthPct = validCapacities ? Math.round(b.fullChargeCapacityMWh / b.designCapacityMWh * 100) : null;
+    const health = typeof healthPct === "number" && Number.isFinite(healthPct) ? healthPct + " %" : null;
     battGroups = [{ rows: [
       row(t("fCharge"), isNil(b.chargePercent) ? null : b.chargePercent + " %"),
       row(t("fStatus"), b.status),
@@ -932,6 +935,27 @@ const ARRAY_COUNT_LIMITS = {
 function asCappedObjectArray(v, limit) {
   return asObjectArray(v).slice(0, limit);
 }
+const MAX_REPORT_NUMBER = Number.MAX_SAFE_INTEGER;
+function asRangedReportNumber(v, min, max) {
+  if (v === null || v === undefined) return v;
+  return (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max) ? v : null;
+}
+function asNonNegativeReportNumber(v) {
+  return asRangedReportNumber(v, 0, MAX_REPORT_NUMBER);
+}
+function asReportTemperature(v) {
+  return asRangedReportNumber(v, -MAX_REPORT_NUMBER, MAX_REPORT_NUMBER);
+}
+function asReportPercent(v) {
+  return asRangedReportNumber(v, 0, 100);
+}
+function sanitizeNumericFields(obj, fields, sanitize) {
+  const out = { ...obj };
+  fields.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(out, key)) out[key] = sanitize(out[key]);
+  });
+  return out;
+}
 const MAX_STRING_LENGTH = 512;
 const MAX_STRING_DEPTH = 8;
 const MAX_OBJECT_KEYS = 256;
@@ -966,25 +990,44 @@ function capStringLengths(value, depth) {
 function sanitizeReport(rep) {
   const out = { ...rep };
   ["system", "cpu", "motherboard"].forEach((key) => { out[key] = asObjectSection(rep[key]); });
+  out.system = sanitizeNumericFields(out.system, ["uptimeSeconds"], asNonNegativeReportNumber);
+  out.cpu = sanitizeNumericFields(out.cpu, ["cores", "logicalProcessors", "maxClockMHz"], asNonNegativeReportNumber);
 
   const memory = asObjectSection(rep.memory);
-  memory.modules = asCappedObjectArray(memory.modules, ARRAY_COUNT_LIMITS.memoryModules);
-  out.memory = memory;
+  memory.modules = asCappedObjectArray(memory.modules, ARRAY_COUNT_LIMITS.memoryModules)
+    .map((m) => sanitizeNumericFields(m, ["capacityBytes", "speedMHz"], asNonNegativeReportNumber));
+  out.memory = sanitizeNumericFields(memory, ["totalBytes"], asNonNegativeReportNumber);
 
   const storage = asObjectSection(rep.storage);
-  storage.physical = asCappedObjectArray(storage.physical, ARRAY_COUNT_LIMITS.storagePhysical);
-  storage.logical = asCappedObjectArray(storage.logical, ARRAY_COUNT_LIMITS.storageLogical);
+  storage.physical = asCappedObjectArray(storage.physical, ARRAY_COUNT_LIMITS.storagePhysical).map((d) => {
+    const disk = sanitizeNumericFields(d, ["sizeBytes"], asNonNegativeReportNumber);
+    if (isObjectEntry(disk.smart)) {
+      disk.smart = sanitizeNumericFields(disk.smart, ["powerOnHours", "powerOnCount"], asNonNegativeReportNumber);
+      disk.smart = sanitizeNumericFields(disk.smart, ["temperatureC"], asReportTemperature);
+    } else if (disk.smart !== null && disk.smart !== undefined) {
+      disk.smart = null;
+    }
+    return disk;
+  });
+  storage.logical = asCappedObjectArray(storage.logical, ARRAY_COUNT_LIMITS.storageLogical)
+    .map((d) => sanitizeNumericFields(d, ["totalBytes", "freeBytes"], asNonNegativeReportNumber));
   out.storage = storage;
 
-  out.gpus = asCappedObjectArray(rep.gpus, ARRAY_COUNT_LIMITS.gpus);
-  out.displays = asCappedObjectArray(rep.displays, ARRAY_COUNT_LIMITS.displays);
+  out.gpus = asCappedObjectArray(rep.gpus, ARRAY_COUNT_LIMITS.gpus)
+    .map((g) => sanitizeNumericFields(g, ["vramBytes"], asNonNegativeReportNumber));
+  out.displays = asCappedObjectArray(rep.displays, ARRAY_COUNT_LIMITS.displays)
+    .map((d) => sanitizeNumericFields(d, ["width", "height", "refreshRateHz"], asNonNegativeReportNumber));
   out.peripherals = asCappedObjectArray(rep.peripherals, ARRAY_COUNT_LIMITS.peripherals);
   out.network = asCappedObjectArray(rep.network, ARRAY_COUNT_LIMITS.network).map((n) => ({
-    ...n,
+    ...sanitizeNumericFields(n, ["linkSpeedMbps"], asNonNegativeReportNumber),
     ipv4: (Array.isArray(n.ipv4) ? n.ipv4 : []).slice(0, ARRAY_COUNT_LIMITS.networkIpv4),
     ipv6: (Array.isArray(n.ipv6) ? n.ipv6 : []).slice(0, ARRAY_COUNT_LIMITS.networkIpv6)
   }));
   out.battery = isObjectEntry(rep.battery) ? { ...rep.battery } : null;
+  if (out.battery) {
+    out.battery = sanitizeNumericFields(out.battery, ["designCapacityMWh", "fullChargeCapacityMWh"], asNonNegativeReportNumber);
+    out.battery = sanitizeNumericFields(out.battery, ["chargePercent"], asReportPercent);
+  }
   return capStringLengths(out, 0);
 }
 function showError(msg) {
