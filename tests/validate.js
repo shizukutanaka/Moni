@@ -585,6 +585,48 @@ if (loadApi) {
     JSON.stringify(loadApi.state.report.extraWithinLimit) === JSON.stringify(hugeArrayReport.extraWithinLimit) &&
     JSON.stringify(loadApi.state.report.system.nestedWithinLimit) === JSON.stringify(hugeArrayReport.system.nestedWithinLimit));
 
+  const badNumerics = JSON.parse(JSON.stringify(sample));
+  badNumerics.system.uptimeSeconds = -1;
+  badNumerics.cpu.cores = "20";
+  badNumerics.memory.totalBytes = 1e308;
+  badNumerics.memory.modules[0].speedMHz = "5600";
+  badNumerics.gpus[0].vramBytes = -1024;
+  badNumerics.storage.physical[0].smart.powerOnHours = "100";
+  badNumerics.storage.logical[0].totalBytes = "1000";
+  badNumerics.network[0].linkSpeedMbps = -1000;
+  badNumerics.displays[0].width = "2560";
+  badNumerics.battery = { chargePercent: 150, designCapacityMWh: 69800, fullChargeCapacityMWh: 66400, status: "Discharging" };
+  const cleanedBadNumerics = loadApi.sanitizeReport(badNumerics);
+  check("sanitizeReport nulls wrong-type negative and huge numeric fields",
+    cleanedBadNumerics.system.uptimeSeconds === null &&
+    cleanedBadNumerics.cpu.cores === null &&
+    cleanedBadNumerics.memory.totalBytes === null &&
+    cleanedBadNumerics.memory.modules[0].speedMHz === null &&
+    cleanedBadNumerics.gpus[0].vramBytes === null &&
+    cleanedBadNumerics.storage.physical[0].smart.powerOnHours === null &&
+    cleanedBadNumerics.storage.logical[0].totalBytes === null &&
+    cleanedBadNumerics.network[0].linkSpeedMbps === null &&
+    cleanedBadNumerics.displays[0].width === null &&
+    cleanedBadNumerics.battery.chargePercent === null &&
+    cleanedBadNumerics.battery.designCapacityMWh === 69800 &&
+    cleanedBadNumerics.battery.fullChargeCapacityMWh === 66400);
+
+  const badNumericsLoaded = loadApi.parseAndLoad(JSON.stringify(badNumerics));
+  check("parseAndLoad applies numeric field validation",
+    badNumericsLoaded === true &&
+    loadApi.state.report.system.uptimeSeconds === null &&
+    loadApi.state.report.cpu.cores === null &&
+    loadApi.state.report.memory.totalBytes === null &&
+    loadApi.state.report.memory.modules[0].speedMHz === null &&
+    loadApi.state.report.gpus[0].vramBytes === null &&
+    loadApi.state.report.storage.physical[0].smart.powerOnHours === null &&
+    loadApi.state.report.storage.logical[0].totalBytes === null &&
+    loadApi.state.report.network[0].linkSpeedMbps === null &&
+    loadApi.state.report.displays[0].width === null &&
+    loadApi.state.report.battery.chargePercent === null &&
+    loadApi.state.report.battery.designCapacityMWh === 69800 &&
+    loadApi.state.report.battery.fullChargeCapacityMWh === 66400);
+
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
@@ -616,6 +658,27 @@ if (loadApi) {
       renderError = String(e && e.message || e);
     }
     check("rendering paths do not throw for a sanitized corrupt report", renderError === "", renderError);
+
+    const inconsistentNumbers = JSON.parse(JSON.stringify(sample));
+    inconsistentNumbers.storage.logical[0].totalBytes = 1000;
+    inconsistentNumbers.storage.logical[0].freeBytes = 2000;
+    inconsistentNumbers.battery = {
+      chargePercent: 80,
+      status: "Discharging",
+      designCapacityMWh: 5e-324,
+      fullChargeCapacityMWh: 1e15
+    };
+    const cleanedInconsistent = loadApi.sanitizeReport(inconsistentNumbers);
+    const inconsistentSections = renderApi.buildSections(cleanedInconsistent);
+    const storageSection = inconsistentSections.find((section) => section.title === "catStorage");
+    const logicalGroup = storageSection.groups.find((group) => group.subtitle === "fLogicalDrives");
+    const logicalBars = logicalGroup.rows.map((r) => r.bar).filter((bar) => typeof bar === "number");
+    const batterySection = inconsistentSections.find((section) => section.title === "catBattery");
+    const healthRow = batterySection.groups[0].rows.find((r) => r.label === "fHealth");
+    check("rendering suppresses impossible numeric ratios instead of showing invalid percentages",
+      logicalBars.every((bar) => Number.isFinite(bar) && bar >= 0 && bar <= 100) &&
+      healthRow.display === "na",
+      "bars: " + JSON.stringify(logicalBars) + ", health: " + JSON.stringify(healthRow.display));
   }
 }
 
