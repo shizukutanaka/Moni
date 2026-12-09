@@ -401,6 +401,14 @@ if (loadApi) {
   check("parseAndLoad rejects a string version without changing state",
     stringVersionResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errVersion");
 
+  const oversizedInputReport = JSON.parse(JSON.stringify(sample));
+  oversizedInputReport.extraOversizedField = "x".repeat(1048576);
+  const oversizedInput = JSON.stringify(oversizedInputReport);
+  const oversizedInputResult = loadApi.parseAndLoad(oversizedInput);
+  check("parseAndLoad rejects input text over the size cap before parsing without changing state",
+    oversizedInput.length > 1048576 && oversizedInputResult === false &&
+    loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errTooLarge");
+
   const arrayResult = loadApi.parseAndLoad(JSON.stringify([sample]));
   check("parseAndLoad rejects an array top level without changing state",
     arrayResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errParse");
@@ -494,7 +502,7 @@ if (loadApi) {
     loadApi.state.report.network[0].ipv4.length === 64 && loadApi.state.report.network[0].ipv4[0] === "192.0.2.0" &&
     loadApi.state.report.network[0].ipv6.length === 64 && loadApi.state.report.network[0].ipv6[0] === "2001:db8::0");
 
-  const longText = "0123456789abcdef".repeat(62500);
+  const longText = "0123456789abcdef".repeat(256);
   const longStrings = JSON.parse(JSON.stringify(sample));
   longStrings.system.computerName = longText;
   longStrings.peripherals.forEach((p) => {
@@ -527,7 +535,7 @@ if (loadApi) {
   for (let i = 0; i < 12; i++) deepNested = { next: deepNested };
   const wideValue = "w".repeat(500);
   const wideObject = {};
-  for (let i = 0; i < 20000; i++) wideObject["key" + i] = wideValue;
+  for (let i = 0; i < 600; i++) wideObject["key" + i] = wideValue;
   const extremeReport = JSON.parse(JSON.stringify(sample));
   extremeReport.extraDeep = deepNested;
   extremeReport.extraWide = wideObject;
