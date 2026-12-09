@@ -593,7 +593,7 @@ function buildSections(rep) {
     const validSizes = typeof d.totalBytes === "number" && Number.isFinite(d.totalBytes) && d.totalBytes > 0 &&
       typeof d.freeBytes === "number" && Number.isFinite(d.freeBytes) && d.freeBytes >= 0 && d.freeBytes <= d.totalBytes;
     const usedPct = validSizes ? Math.round((1 - d.freeBytes / d.totalBytes) * 100) : null;
-    logicalRows.push({ ...row(t("fDrive"), d.drive + (d.label ? " (" + d.label + ")" : "")), bar: usedPct });
+    logicalRows.push({ ...row(t("fDrive"), isNil(d.drive) ? null : d.drive + (d.label ? " (" + d.label + ")" : "")), bar: usedPct });
     logicalRows.push(row(t("fFileSystem"), d.fileSystem));
     logicalRows.push(row(t("fSize"), fmtBytes(d.totalBytes)));
     logicalRows.push(row(t("fFree"), fmtBytes(d.freeBytes)));
@@ -1030,8 +1030,8 @@ function sanitizeReport(rep) {
   out.peripherals = asCappedObjectArray(rep.peripherals, ARRAY_COUNT_LIMITS.peripherals);
   out.network = asCappedObjectArray(rep.network, ARRAY_COUNT_LIMITS.network).map((n) => ({
     ...sanitizeNumericFields(n, ["linkSpeedMbps"], asNonNegativeReportNumber),
-    ipv4: (Array.isArray(n.ipv4) ? n.ipv4 : []).slice(0, ARRAY_COUNT_LIMITS.networkIpv4),
-    ipv6: (Array.isArray(n.ipv6) ? n.ipv6 : []).slice(0, ARRAY_COUNT_LIMITS.networkIpv6)
+    ipv4: (Array.isArray(n.ipv4) ? n.ipv4 : []).filter((a) => typeof a === "string").slice(0, ARRAY_COUNT_LIMITS.networkIpv4),
+    ipv6: (Array.isArray(n.ipv6) ? n.ipv6 : []).filter((a) => typeof a === "string").slice(0, ARRAY_COUNT_LIMITS.networkIpv6)
   }));
   out.battery = isObjectEntry(rep.battery) ? { ...rep.battery } : null;
   if (out.battery) {

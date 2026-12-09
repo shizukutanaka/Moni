@@ -23,6 +23,19 @@ const { pathToFileURL } = require("url");
 const VIEWER = path.join(__dirname, "..", "index.html");
 const VIEWER_URL = pathToFileURL(VIEWER).href;
 
+/* The viewer refuses report text over 1 Mi UTF-16 code units
+   (MAX_INPUT_TEXT_LENGTH in index.html). A file spends at most 3
+   bytes per code unit when decoded, so a file over 3 Mi bytes can
+   never be accepted. Refuse it here, before readFileSync
+   materializes it (and the executeJavaScript call copies it again):
+   the browser load paths refuse oversized files by File.size before
+   reading them, and this command-line path must not be the one load
+   path that reads first and lets the viewer's guard answer later. */
+const MAX_REPORT_FILE_BYTES = 3 * 1024 * 1024;
+function reportFileTooLarge(size) {
+  return typeof size === "number" && size > MAX_REPORT_FILE_BYTES;
+}
+
 function reportPathFromArgv(argv) {
   for (const arg of argv.slice(1)) {
     if (typeof arg === "string" && !arg.startsWith("-") && arg.toLowerCase().endsWith(".json")) {
@@ -58,6 +71,11 @@ function createWindow() {
     if (!reportPath) return;
     let text;
     try {
+      if (reportFileTooLarge(fs.statSync(reportPath).size)) {
+        console.error("Moni desktop: report file " + reportPath + " is over the size limit");
+        dialog.showErrorBox("Moni", "The report file is too large:\n" + reportPath);
+        return;
+      }
       text = fs.readFileSync(reportPath, "utf8");
     } catch (err) {
       console.error("Moni desktop: could not read report file " + reportPath + ": " + err.message);
