@@ -364,7 +364,7 @@ if (loadPathSrc) {
       let renders = 0;
       function renderReport() { renders++; }
       ${loadPathSrc}
-      return { parseAndLoad, sanitizeReport, state, banner, renderCount: () => renders };
+      return { parseAndLoad, sanitizeReport, state, banner, renderCount: () => renders, fileTooLarge, MAX_INPUT_TEXT_LENGTH, MAX_INPUT_FILE_SIZE };
     `)();
   } catch (e) {
     loadApiError = String(e && e.message || e);
@@ -408,6 +408,29 @@ if (loadApi) {
   check("parseAndLoad rejects input text over the size cap before parsing without changing state",
     oversizedInput.length > 1048576 && oversizedInputResult === false &&
     loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errTooLarge");
+
+  loadApi.banner.textContent = "";
+  check("file size precheck bound is 3x the text cap (max bytes per code unit)",
+    loadApi.MAX_INPUT_TEXT_LENGTH === 1048576 && loadApi.MAX_INPUT_FILE_SIZE === loadApi.MAX_INPUT_TEXT_LENGTH * 3);
+  check("fileTooLarge accepts a file at the byte bound without an error",
+    loadApi.fileTooLarge({ size: loadApi.MAX_INPUT_FILE_SIZE }) === false && loadApi.banner.textContent === "");
+  check("fileTooLarge rejects a file over the byte bound before reading with errTooLarge",
+    loadApi.fileTooLarge({ size: loadApi.MAX_INPUT_FILE_SIZE + 1 }) === true && loadApi.banner.textContent === "errTooLarge");
+  loadApi.banner.textContent = "";
+  check("fileTooLarge tolerates a missing file or size without an error",
+    loadApi.fileTooLarge(null) === false && loadApi.fileTooLarge({}) === false && loadApi.banner.textContent === "");
+
+  const wiringStarts = [
+    ["fileInput", html.indexOf('$("fileInput").addEventListener')],
+    ["compareFileInput", html.indexOf('$("compareFileInput").addEventListener')],
+    ["drop", html.indexOf('addEventListener("drop"')],
+  ];
+  for (const [handlerName, handlerStart] of wiringStarts) {
+    const block = handlerStart >= 0 ? html.slice(handlerStart, handlerStart + 2000) : "";
+    check(handlerName + " handler checks the file size before readAsText",
+      block.includes("fileTooLarge") && block.includes("readAsText") &&
+      block.indexOf("fileTooLarge") < block.indexOf("readAsText"));
+  }
 
   const arrayResult = loadApi.parseAndLoad(JSON.stringify([sample]));
   check("parseAndLoad rejects an array top level without changing state",

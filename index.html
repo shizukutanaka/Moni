@@ -959,6 +959,13 @@ function sanitizeNumericFields(obj, fields, sanitize) {
   return out;
 }
 const MAX_INPUT_TEXT_LENGTH = 1048576;
+/* File.size is bytes; the text cap counts UTF-16 code units. readAsText
+   decodes as UTF-8 (or UTF-16 with a BOM), which spends at most 3 bytes per
+   code unit, so a file over 3x the text cap can never decode within the cap
+   and is refused before readAsText materializes it. Smaller files still get
+   the exact character check after reading, so the paste path (no File) and
+   multibyte-heavy files that decode within the cap are unaffected. */
+const MAX_INPUT_FILE_SIZE = MAX_INPUT_TEXT_LENGTH * 3;
 const MAX_STRING_LENGTH = 512;
 const MAX_STRING_DEPTH = 8;
 const MAX_OBJECT_KEYS = 256;
@@ -1037,6 +1044,10 @@ function showError(msg) {
   const b = $("errBanner");
   b.textContent = msg;
   b.style.display = msg ? "block" : "none";
+}
+function fileTooLarge(f) {
+  if (f && typeof f.size === "number" && f.size > MAX_INPUT_FILE_SIZE) { showError(t("errTooLarge")); return true; }
+  return false;
 }
 function parseAndLoad(text) {
   showError("");
@@ -1150,6 +1161,7 @@ $("btnOpen").addEventListener("click", () => $("fileInput").click());
 $("fileInput").addEventListener("change", (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
+  if (fileTooLarge(f)) { e.target.value = ""; return; }
   const reader = new FileReader();
   reader.onload = () => parseAndLoad(String(reader.result || ""));
   reader.readAsText(f);
@@ -1171,6 +1183,7 @@ $("btnCompare").addEventListener("click", () => $("compareFileInput").click());
 $("compareFileInput").addEventListener("change", (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
+  if (fileTooLarge(f)) { e.target.value = ""; return; }
   const reader = new FileReader();
   reader.onload = () => {
     const input = String(reader.result || "");
@@ -1226,7 +1239,7 @@ window.addEventListener("drop", (e) => {
   dragDepth = 0;
   $("dropOverlay").style.display = "none";
   const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f) {
+  if (f && !fileTooLarge(f)) {
     const reader = new FileReader();
     reader.onload = () => parseAndLoad(String(reader.result || ""));
     reader.readAsText(f);
