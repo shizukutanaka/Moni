@@ -248,6 +248,7 @@ const I18N = {
     errParse: "JSON として読み取れませんでした。ファイルの内容を確認してください。",
     errFormat: "moni-report 形式ではない可能性があります（format フィールドが一致しません）。表示は試みます。",
     errVersion: "対応していないバージョンの moni-report です（version が 1 ではありません）。",
+    errTooLarge: "ファイルが大きすぎます。moni-report の JSON ファイルかどうかを確認してください。",
     na: "取得不可",
     catSystem: "システム概要",
     catCpu: "CPU",
@@ -368,6 +369,7 @@ const I18N = {
     errParse: "Could not parse the input as JSON. Please check the file contents.",
     errFormat: "This may not be a moni-report file (the format field does not match). Trying to display it anyway.",
     errVersion: "Unsupported moni-report version (version is not 1).",
+    errTooLarge: "The file is too large. Please check that it is a moni-report JSON file.",
     na: "Unavailable",
     catSystem: "System",
     catCpu: "CPU",
@@ -956,6 +958,7 @@ function sanitizeNumericFields(obj, fields, sanitize) {
   });
   return out;
 }
+const MAX_INPUT_TEXT_LENGTH = 1048576;
 const MAX_STRING_LENGTH = 512;
 const MAX_STRING_DEPTH = 8;
 const MAX_OBJECT_KEYS = 256;
@@ -1037,9 +1040,11 @@ function showError(msg) {
 }
 function parseAndLoad(text) {
   showError("");
+  const input = String(text);
+  if (input.length > MAX_INPUT_TEXT_LENGTH) { showError(t("errTooLarge")); return false; }
   let obj;
   try {
-    obj = JSON.parse(String(text).replace(/^\uFEFF/, ""));
+    obj = JSON.parse(input.replace(/^\uFEFF/, ""));
   } catch (e) {
     showError(t("errParse"));
     return false;
@@ -1168,8 +1173,10 @@ $("compareFileInput").addEventListener("change", (e) => {
   if (!f) return;
   const reader = new FileReader();
   reader.onload = () => {
+    const input = String(reader.result || "");
+    if (input.length > MAX_INPUT_TEXT_LENGTH) { showError(t("errTooLarge")); return; }
     let obj = null;
-    try { obj = JSON.parse(String(reader.result || "").replace(/^\uFEFF/, "")); } catch (err) { obj = null; }
+    try { obj = JSON.parse(input.replace(/^\uFEFF/, "")); } catch (err) { obj = null; }
     if (!obj || typeof obj !== "object" || obj.format !== "moni-report" || obj.version !== 1 || !state.report) {
       showError(t("errCompare"));
       return;
