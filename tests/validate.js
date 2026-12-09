@@ -489,6 +489,15 @@ if (loadApi) {
     Array.isArray(cleanedIp.network[0].ipv6) && cleanedIp.network[0].ipv6.length === 0 &&
     JSON.stringify(cleanedIp.network.slice(1)) === JSON.stringify(sample.network));
 
+  const mixedIp = JSON.parse(JSON.stringify(sample));
+  mixedIp.network[0].ipv4 = ["192.0.2.1", 123, null, {}, ["10.0.0.1"], "192.0.2.2"];
+  mixedIp.network[0].ipv6 = [42, "fe80::1", null, { addr: "fe80::2" }];
+  const cleanedMixedIp = loadApi.sanitizeReport(mixedIp);
+  check("sanitizeReport drops non-string ipv4/ipv6 entries and keeps string entries",
+    JSON.stringify(cleanedMixedIp.network[0].ipv4) === JSON.stringify(["192.0.2.1", "192.0.2.2"]) &&
+    JSON.stringify(cleanedMixedIp.network[0].ipv6) === JSON.stringify(["fe80::1"]) &&
+    JSON.stringify(cleanedMixedIp.network.slice(1)) === JSON.stringify(sample.network.slice(1)));
+
   const makeObjects = (count, prefix) => Array.from({ length: count }, (_, i) => ({ name: prefix + "-" + i }));
   const oversized = JSON.parse(JSON.stringify(sample));
   oversized.memory.modules = makeObjects(5000, "memory-module");
@@ -710,6 +719,20 @@ if (loadApi) {
       logicalBars.every((bar) => Number.isFinite(bar) && bar >= 0 && bar <= 100) &&
       healthRow.display === "na",
       "bars: " + JSON.stringify(logicalBars) + ", health: " + JSON.stringify(healthRow.display));
+
+    const nullDrive = JSON.parse(JSON.stringify(sample));
+    nullDrive.storage.logical[0].drive = null;
+    const nullDriveSections = renderApi.buildSections(loadApi.sanitizeReport(nullDrive));
+    const nullDriveGroup = nullDriveSections.find((section) => section.title === "catStorage")
+      .groups.find((group) => group.subtitle === "fLogicalDrives");
+    const okDriveSections = renderApi.buildSections(loadApi.sanitizeReport(JSON.parse(JSON.stringify(sample))));
+    const okDriveGroup = okDriveSections.find((section) => section.title === "catStorage")
+      .groups.find((group) => group.subtitle === "fLogicalDrives");
+    check("rendering shows a null drive as unavailable instead of the literal text null",
+      nullDriveGroup.rows[0].display === "na" && nullDriveGroup.rows[0].na === true &&
+      okDriveGroup.rows[0].display === "C: (Windows)",
+      "null drive: " + JSON.stringify(nullDriveGroup.rows[0].display) +
+      ", normal drive: " + JSON.stringify(okDriveGroup.rows[0].display));
   }
 }
 
@@ -744,6 +767,45 @@ if (fs.existsSync(macPath)) {
   if (process.platform === "darwin") validateLiveCollector(macPath, runBashCollector);
 }
 check("README documents the macOS collector", readme.includes("collect-mac.sh"));
+
+/* 10. desktop shell: the command-line report path refuses oversized
+   files by size before reading them (the fourth load path; the three
+   browser paths are covered by the fileTooLarge checks in section 8b) */
+const mainJs = fs.readFileSync(path.join(root, "app", "main.js"), "utf8");
+const guardStart = mainJs.indexOf("const MAX_REPORT_FILE_BYTES");
+const guardFnStart = guardStart >= 0 ? mainJs.indexOf("function reportFileTooLarge", guardStart) : -1;
+const guardEnd = guardFnStart >= 0 ? mainJs.indexOf("\n}", guardFnStart) : -1;
+const guardSrc = guardStart >= 0 && guardEnd > guardFnStart ? mainJs.slice(guardStart, guardEnd + 2) : "";
+let guardApi = null, guardApiError = "";
+if (guardSrc) {
+  try {
+    guardApi = new Function(`
+      "use strict";
+      ${guardSrc}
+      return { MAX_REPORT_FILE_BYTES, reportFileTooLarge };
+    `)();
+  } catch (e) {
+    guardApiError = String(e && e.message || e);
+  }
+}
+check("desktop shell size guard evaluates in isolation", !!guardApi, guardApiError);
+if (guardApi) {
+  check("desktop shell byte bound matches the viewer file bound (3x the text cap)",
+    guardApi.MAX_REPORT_FILE_BYTES === 3145728 &&
+    (!loadApi || guardApi.MAX_REPORT_FILE_BYTES === loadApi.MAX_INPUT_FILE_SIZE));
+  check("reportFileTooLarge refuses only sizes over the bound",
+    guardApi.reportFileTooLarge(guardApi.MAX_REPORT_FILE_BYTES) === false &&
+    guardApi.reportFileTooLarge(guardApi.MAX_REPORT_FILE_BYTES + 1) === true &&
+    guardApi.reportFileTooLarge(0) === false &&
+    guardApi.reportFileTooLarge(undefined) === false &&
+    guardApi.reportFileTooLarge("3145729") === false);
+}
+const loadHandlerStart = mainJs.indexOf("did-finish-load");
+const loadHandler = loadHandlerStart >= 0 ? mainJs.slice(loadHandlerStart) : "";
+check("desktop shell checks the report file size before readFileSync",
+  loadHandler.includes("fs.statSync") && loadHandler.includes("reportFileTooLarge") &&
+  loadHandler.includes("fs.readFileSync") &&
+  loadHandler.indexOf("reportFileTooLarge") < loadHandler.indexOf("fs.readFileSync"));
 
 console.log(failures === 0 ? "\nALL CHECKS PASSED" : "\n" + failures + " CHECK(S) FAILED");
 process.exit(failures === 0 ? 0 : 1);
