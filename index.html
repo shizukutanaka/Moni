@@ -993,7 +993,14 @@ function capStringLengths(value, depth) {
   keys.slice(0, MAX_OBJECT_KEYS).forEach((key) => {
     const capped = capStringLengths(value[key], depth + 1);
     if (capped !== value[key]) objectChanged = true;
-    out[key] = capped;
+    /* Define, never assign: a plain out["__proto__"] = ... would invoke
+       the prototype setter, silently dropping the key and making the
+       rebuilt object inherit the file's "__proto__" value — fields the
+       report does not contain (sampleData, collectedAt, system.osName)
+       would then read as attacker-chosen values. defineProperty keeps
+       "__proto__" an ordinary own data property, exactly as JSON.parse
+       and object spread treat it. */
+    Object.defineProperty(out, key, { value: capped, enumerable: true, writable: true, configurable: true });
   });
   return objectChanged ? out : value;
 }

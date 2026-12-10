@@ -436,6 +436,37 @@ if (loadApi) {
   check("parseAndLoad rejects an array top level without changing state",
     arrayResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errParse");
 
+  /* A "__proto__" key in the file must stay an ordinary data property:
+     if capStringLengths rebuilt the object with a plain assignment, the
+     key would vanish and the rebuilt object would inherit the file's
+     "__proto__" value, so fields the report does not contain would read
+     as attacker-chosen values. The over-long string forces the rebuild. */
+  const protoTop = JSON.parse(JSON.stringify(sample));
+  delete protoTop.sampleData; delete protoTop.collectedAt; delete protoTop.collector;
+  protoTop.system.computerName = "x" + "y".repeat(600);
+  const protoTopText = "{" + '"__proto__":{"sampleData":true,"collectedAt":"FAKE-DATE","collector":"FAKE-COLLECTOR"},' +
+    JSON.stringify(protoTop).slice(1);
+  const protoTopResult = loadApi.parseAndLoad(protoTopText);
+  const protoTopReport = loadApi.state.report;
+  check("parseAndLoad keeps a top-level __proto__ key from becoming the report's prototype",
+    protoTopResult === true &&
+    Object.prototype.hasOwnProperty.call(protoTopReport, "__proto__") &&
+    protoTopReport.sampleData === undefined && protoTopReport.collectedAt === undefined &&
+    protoTopReport.collector === undefined && ({}).sampleData === undefined);
+  check("the preserved __proto__ key round-trips as data in the JSON export",
+    JSON.stringify(protoTopReport).includes('"FAKE-DATE"'));
+
+  const protoNested = JSON.parse(JSON.stringify(sample));
+  delete protoNested.system.osName;
+  protoNested.system.manufacturer = "z".repeat(600);
+  const protoNestedText = JSON.stringify(protoNested).replace('"system":{', '"system":{"__proto__":{"osName":"FAKE-OS"},');
+  const protoNestedResult = loadApi.parseAndLoad(protoNestedText);
+  const protoNestedSystem = loadApi.state.report && loadApi.state.report.system;
+  check("parseAndLoad keeps a nested __proto__ key from supplying a missing section field",
+    protoNestedResult === true && !!protoNestedSystem &&
+    Object.prototype.hasOwnProperty.call(protoNestedSystem, "__proto__") &&
+    protoNestedSystem.osName === undefined && ({}).osName === undefined);
+
   const corrupt = JSON.parse(JSON.stringify(sample));
   corrupt.memory.modules = [null, "bad", 42, [], ...corrupt.memory.modules];
   corrupt.gpus = [null, "bad", 42, [], ...corrupt.gpus];
