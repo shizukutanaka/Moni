@@ -340,6 +340,7 @@ if (jaStart >= 0 && enStart > jaStart && i18nEnd > enStart) {
   const onlyEn = [...enKeys].filter((k) => !jaKeys.has(k));
   check("I18N ja/en key sets are symmetric", onlyJa.length === 0 && onlyEn.length === 0,
     "ja-only: " + onlyJa.join(", ") + " / en-only: " + onlyEn.join(", "));
+  check("I18N defines errRead in both ja and en", jaKeys.has("errRead") && enKeys.has("errRead"));
 } else {
   check("I18N ja/en key sets are symmetric", false, "I18N blocks not found");
 }
@@ -486,6 +487,9 @@ if (loadApi) {
     check(handlerName + " handler checks the file size before readAsText",
       block.includes("fileTooLarge") && block.includes("readAsText") &&
       block.indexOf("fileTooLarge") < block.indexOf("readAsText"));
+    check(handlerName + " read path reports a FileReader failure with errRead",
+      block.includes("onerror") && block.includes("errRead") &&
+      block.indexOf("onerror") < block.indexOf("readAsText"));
   }
 
   const arrayResult = loadApi.parseAndLoad(JSON.stringify([sample]));
