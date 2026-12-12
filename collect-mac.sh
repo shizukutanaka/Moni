@@ -307,9 +307,9 @@ for dnode in $disk_ids; do
   # power-on counters through its standard tools, so those stay null.
   d_smart="$(printf '%s\n' "$d_info" | sed -n 's/^[[:space:]]*SMART Status:[[:space:]]*//p' | head -n 1)"
   case "$(trim "$d_smart")" in
-    Verified) smart_json='{"status":"ok","temperatureC":null,"powerOnHours":null,"powerOnCount":null}' ;;
-    Failing) smart_json='{"status":"critical","temperatureC":null,"powerOnHours":null,"powerOnCount":null}' ;;
-    *) smart_json='{"status":null,"temperatureC":null,"powerOnHours":null,"powerOnCount":null}' ;;
+    Verified) smart_json='{"status":"ok","temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null}' ;;
+    Failing) smart_json='{"status":"critical","temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null}' ;;
+    *) smart_json='{"status":null,"temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null}' ;;
   esac
   phys_fragments+=("{\"model\":$(jstr "$d_model"),\"sizeBytes\":$(jnum_pos "$d_size"),\"mediaType\":$media_json,\"busType\":$bus_json,\"smart\":$smart_json}")
 done

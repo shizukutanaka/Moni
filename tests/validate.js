@@ -89,6 +89,9 @@ function validateReport(rep) {
       need(isNNum(sm.temperatureC), "storage.physical[" + i + "].smart.temperatureC");
       need(isNNum(sm.powerOnHours), "storage.physical[" + i + "].smart.powerOnHours");
       need(isNNum(sm.powerOnCount), "storage.physical[" + i + "].smart.powerOnCount");
+      need(isNNum(sm.wearPercent), "storage.physical[" + i + "].smart.wearPercent");
+      need(isNNum(sm.sparePercent), "storage.physical[" + i + "].smart.sparePercent");
+      need(isNNum(sm.totalWrittenBytes), "storage.physical[" + i + "].smart.totalWrittenBytes");
     }
   });
   need(Array.isArray(st.logical), "storage.logical must be an array");
@@ -179,6 +182,12 @@ function validateBashScript(scriptPath) {
 const sample = JSON.parse(fs.readFileSync(path.join(root, "sample-report.json"), "utf8"));
 const schemaErrs = validateReport(sample);
 check("sample-report.json conforms to schema", schemaErrs.length === 0, schemaErrs.join("; "));
+const sampleSmart = sample.storage.physical.map((d) => d.smart || {});
+check("sample report carries SMART wear, spare and total written fields",
+  sampleSmart.every((sm) => "wearPercent" in sm && "sparePercent" in sm && "totalWrittenBytes" in sm) &&
+  sampleSmart[0].wearPercent === 12 && sampleSmart[0].sparePercent === 98 &&
+  typeof sampleSmart[0].totalWrittenBytes === "number" &&
+  sampleSmart[1].wearPercent === null && sampleSmart[1].sparePercent === null);
 check("sample-report.json is marked as sample data", sample.sampleData === true);
 
 /* 2. embedded sample in index.html */
@@ -207,7 +216,8 @@ const schemaKeys = ["computerName", "manufacturer", "model", "osName", "osVersio
   "uptimeSeconds", "cores", "logicalProcessors", "maxClockMHz", "totalBytes", "modules",
   "capacityBytes", "speedMHz", "partNumber", "vramBytes", "driverVersion", "biosVersion",
   "biosDate", "physical", "logical", "drive", "fileSystem", "freeBytes",
-  "smart", "temperatureC", "powerOnHours", "powerOnCount", "ipv4", "ipv6",
+  "smart", "temperatureC", "powerOnHours", "powerOnCount", "wearPercent", "sparePercent",
+  "totalWrittenBytes", "ipv4", "ipv6",
   "macAddress", "linkSpeedMbps", "width", "height", "refreshRateHz", "chargePercent",
   "designCapacityMWh", "fullChargeCapacityMWh", "peripherals", "moni-report", "collectedAt"];
 const missingKeys = schemaKeys.filter((k) => !ps1.includes(k));
@@ -663,6 +673,8 @@ if (loadApi) {
   badNumerics.memory.modules[0].speedMHz = "5600";
   badNumerics.gpus[0].vramBytes = -1024;
   badNumerics.storage.physical[0].smart.powerOnHours = "100";
+  badNumerics.storage.physical[0].smart.wearPercent = "12";
+  badNumerics.storage.physical[0].smart.totalWrittenBytes = -1;
   badNumerics.storage.logical[0].totalBytes = "1000";
   badNumerics.network[0].linkSpeedMbps = -1000;
   badNumerics.displays[0].width = "2560";
@@ -675,6 +687,8 @@ if (loadApi) {
     cleanedBadNumerics.memory.modules[0].speedMHz === null &&
     cleanedBadNumerics.gpus[0].vramBytes === null &&
     cleanedBadNumerics.storage.physical[0].smart.powerOnHours === null &&
+    cleanedBadNumerics.storage.physical[0].smart.wearPercent === null &&
+    cleanedBadNumerics.storage.physical[0].smart.totalWrittenBytes === null &&
     cleanedBadNumerics.storage.logical[0].totalBytes === null &&
     cleanedBadNumerics.network[0].linkSpeedMbps === null &&
     cleanedBadNumerics.displays[0].width === null &&
@@ -691,6 +705,8 @@ if (loadApi) {
     loadApi.state.report.memory.modules[0].speedMHz === null &&
     loadApi.state.report.gpus[0].vramBytes === null &&
     loadApi.state.report.storage.physical[0].smart.powerOnHours === null &&
+    loadApi.state.report.storage.physical[0].smart.wearPercent === null &&
+    loadApi.state.report.storage.physical[0].smart.totalWrittenBytes === null &&
     loadApi.state.report.storage.logical[0].totalBytes === null &&
     loadApi.state.report.network[0].linkSpeedMbps === null &&
     loadApi.state.report.displays[0].width === null &&
