@@ -274,6 +274,52 @@ if (fs.existsSync(shPath)) {
   validateBashScript(shPath);
 
   if (process.platform === "linux") validateLiveCollector(shPath, runBashCollector);
+
+  if (process.platform === "linux") {
+    // SMART parsing fixture: stub smartctl and lsblk so collect.sh runs
+    // against a fixed ATA attribute table whose VALUE column is
+    // zero-padded to 3 digits ("098"), exactly as real smartctl prints
+    // it. Guards the wear/spare parsing against octal misreads and
+    // invalid JSON numbers, which string-level checks cannot see.
+    const fxName = "collect.sh parses zero-padded ATA SMART values as decimal (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-smart-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      const fixture = [
+        "smartctl 7.4 (fixture)",
+        "SMART overall-health self-assessment test result: PASSED",
+        "ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE",
+        "  9 Power_On_Hours          0x0032   098   098   000    Old_age   Always       -       3210",
+        " 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       812",
+        "194 Temperature_Celsius     0x0022   065   055   000    Old_age   Always       -       42",
+        "232 Available_Reservd_Space 0x0033   098   098   010    Pre-fail  Always       -       0",
+        "233 Media_Wearout_Indicator 0x0032   090   090   000    Old_age   Always       -       0",
+        "241 Total_LBAs_Written      0x0032   100   100   000    Old_age   Always       -       12345678",
+        ""
+      ].join("\n");
+      fs.writeFileSync(path.join(binDir, "smartctl"),
+        "#!/bin/sh\ncat <<'MONI_EOF'\n" + fixture + "MONI_EOF\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(binDir, "lsblk"),
+        "#!/bin/sh\ncase \" $* \" in *LABEL*) exit 0 ;;\nesac\n" +
+        "echo 'NAME=\"sda\" MODEL=\"Fixture SSD\" SIZE=\"500107862016\" TRAN=\"sata\" ROTA=\"0\" TYPE=\"disk\"'\n",
+        { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const smarts = (live.storage.physical || []).map((d) => d.smart).filter(Boolean);
+      const hit = smarts.find((sm) => sm.wearPercent === 10 && sm.sparePercent === 98 &&
+        sm.totalWrittenBytes === 6320987136 && sm.powerOnHours === 3210 && sm.temperatureC === 42);
+      check(fxName, !!hit, "smarts: " + JSON.stringify(smarts.slice(0, 2)));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(fxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+  }
 }
 
 /* 8. viewer features: I18N symmetry, diff comparison, masked share export */

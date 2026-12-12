@@ -385,7 +385,7 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
     wear="$(printf '%s\n' "$out" | sed -n 's/^Percentage Used:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*%.*/\1/p' | head -n 1)"
     spare="$(printf '%s\n' "$out" | sed -n 's/^Available Spare:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*%.*/\1/p' | head -n 1)"
     local units="$(printf '%s\n' "$out" | sed -n 's/^Data Units Written:[[:space:]]*\([0-9,][0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
-    if [ -n "$units" ]; then written=$((units * 512000)); fi
+    if [ -n "$units" ]; then written=$((10#$units * 512000)); fi
     # ATA attribute table (194 = temperature, 9 = power-on hours,
     # 12 = power cycle count); the raw value is the last column.
     if [ -z "$temp" ]; then
@@ -400,17 +400,22 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
     # ATA wear/spare/written: attribute 233 (Media_Wearout_Indicator)
     # counts down from 100 in its VALUE column, so wear is 100 minus
     # VALUE; 232 (Available_Reservd_Space) VALUE is the spare percent;
-    # 241/246 (Total_LBAs_Written) raw counts 512-byte sectors.
+    # 241/246 (Total_LBAs_Written) raw counts 512-byte sectors. The
+    # VALUE column is zero-padded to 3 digits ("098"), so every value
+    # is forced through 10# decimal: a bare "098" would be invalid in
+    # JSON, and $((100 - 098)) would read it as octal and fail or
+    # silently compute the wrong number.
     if [ -z "$wear" ]; then
-      local mwi="$(printf '%s\n' "$out" | awk '$1 == "233" { print $4; exit }')"
-      if [ -n "$mwi" ]; then wear=$((100 - mwi)); fi
+      local mwi="$(printf '%s\n' "$out" | awk '$1 == "233" && /Media_Wearout/ { print $4; exit }')"
+      case "$mwi" in '' | *[!0-9]*) : ;; *) wear=$((100 - 10#$mwi)) ;; esac
     fi
     if [ -z "$spare" ]; then
-      spare="$(printf '%s\n' "$out" | awk '$1 == "232" { print $4; exit }')"
+      local ars="$(printf '%s\n' "$out" | awk '$1 == "232" && /Available_Reservd/ { print $4; exit }')"
+      case "$ars" in '' | *[!0-9]*) : ;; *) spare=$((10#$ars)) ;; esac
     fi
     if [ -z "$written" ]; then
-      local lbaw="$(printf '%s\n' "$out" | awk '$1 == "241" || $1 == "246" { print $NF; exit }')"
-      if [ -n "$lbaw" ]; then written=$((lbaw * 512)); fi
+      local lbaw="$(printf '%s\n' "$out" | awk '($1 == "241" || $1 == "246") && /Total_LBAs_Written/ { print $NF; exit }')"
+      case "$lbaw" in '' | *[!0-9]*) : ;; *) written=$((10#$lbaw * 512)) ;; esac
     fi
   fi
   local status_json='null'
