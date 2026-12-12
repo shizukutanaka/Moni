@@ -89,6 +89,9 @@ function validateReport(rep) {
       need(isNNum(sm.temperatureC), "storage.physical[" + i + "].smart.temperatureC");
       need(isNNum(sm.powerOnHours), "storage.physical[" + i + "].smart.powerOnHours");
       need(isNNum(sm.powerOnCount), "storage.physical[" + i + "].smart.powerOnCount");
+      need(isNNum(sm.wearPercent), "storage.physical[" + i + "].smart.wearPercent");
+      need(isNNum(sm.sparePercent), "storage.physical[" + i + "].smart.sparePercent");
+      need(isNNum(sm.totalWrittenBytes), "storage.physical[" + i + "].smart.totalWrittenBytes");
     }
   });
   need(Array.isArray(st.logical), "storage.logical must be an array");
@@ -179,6 +182,12 @@ function validateBashScript(scriptPath) {
 const sample = JSON.parse(fs.readFileSync(path.join(root, "sample-report.json"), "utf8"));
 const schemaErrs = validateReport(sample);
 check("sample-report.json conforms to schema", schemaErrs.length === 0, schemaErrs.join("; "));
+const sampleSmart = sample.storage.physical.map((d) => d.smart || {});
+check("sample report carries SMART wear, spare and total written fields",
+  sampleSmart.every((sm) => "wearPercent" in sm && "sparePercent" in sm && "totalWrittenBytes" in sm) &&
+  sampleSmart[0].wearPercent === 12 && sampleSmart[0].sparePercent === 98 &&
+  typeof sampleSmart[0].totalWrittenBytes === "number" &&
+  sampleSmart[1].wearPercent === null && sampleSmart[1].sparePercent === null);
 check("sample-report.json is marked as sample data", sample.sampleData === true);
 
 /* 2. embedded sample in index.html */
@@ -207,7 +216,8 @@ const schemaKeys = ["computerName", "manufacturer", "model", "osName", "osVersio
   "uptimeSeconds", "cores", "logicalProcessors", "maxClockMHz", "totalBytes", "modules",
   "capacityBytes", "speedMHz", "partNumber", "vramBytes", "driverVersion", "biosVersion",
   "biosDate", "physical", "logical", "drive", "fileSystem", "freeBytes",
-  "smart", "temperatureC", "powerOnHours", "powerOnCount", "ipv4", "ipv6",
+  "smart", "temperatureC", "powerOnHours", "powerOnCount", "wearPercent", "sparePercent",
+  "totalWrittenBytes", "ipv4", "ipv6",
   "macAddress", "linkSpeedMbps", "width", "height", "refreshRateHz", "chargePercent",
   "designCapacityMWh", "fullChargeCapacityMWh", "peripherals", "moni-report", "collectedAt"];
 const missingKeys = schemaKeys.filter((k) => !ps1.includes(k));
@@ -264,6 +274,52 @@ if (fs.existsSync(shPath)) {
   validateBashScript(shPath);
 
   if (process.platform === "linux") validateLiveCollector(shPath, runBashCollector);
+
+  if (process.platform === "linux") {
+    // SMART parsing fixture: stub smartctl and lsblk so collect.sh runs
+    // against a fixed ATA attribute table whose VALUE column is
+    // zero-padded to 3 digits ("098"), exactly as real smartctl prints
+    // it. Guards the wear/spare parsing against octal misreads and
+    // invalid JSON numbers, which string-level checks cannot see.
+    const fxName = "collect.sh parses zero-padded ATA SMART values as decimal (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-smart-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      const fixture = [
+        "smartctl 7.4 (fixture)",
+        "SMART overall-health self-assessment test result: PASSED",
+        "ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE",
+        "  9 Power_On_Hours          0x0032   098   098   000    Old_age   Always       -       3210",
+        " 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       812",
+        "194 Temperature_Celsius     0x0022   065   055   000    Old_age   Always       -       42",
+        "232 Available_Reservd_Space 0x0033   098   098   010    Pre-fail  Always       -       0",
+        "233 Media_Wearout_Indicator 0x0032   090   090   000    Old_age   Always       -       0",
+        "241 Total_LBAs_Written      0x0032   100   100   000    Old_age   Always       -       12345678",
+        ""
+      ].join("\n");
+      fs.writeFileSync(path.join(binDir, "smartctl"),
+        "#!/bin/sh\ncat <<'MONI_EOF'\n" + fixture + "MONI_EOF\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(binDir, "lsblk"),
+        "#!/bin/sh\ncase \" $* \" in *LABEL*) exit 0 ;;\nesac\n" +
+        "echo 'NAME=\"sda\" MODEL=\"Fixture SSD\" SIZE=\"500107862016\" TRAN=\"sata\" ROTA=\"0\" TYPE=\"disk\"'\n",
+        { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const smarts = (live.storage.physical || []).map((d) => d.smart).filter(Boolean);
+      const hit = smarts.find((sm) => sm.wearPercent === 10 && sm.sparePercent === 98 &&
+        sm.totalWrittenBytes === 6320987136 && sm.powerOnHours === 3210 && sm.temperatureC === 42);
+      check(fxName, !!hit, "smarts: " + JSON.stringify(smarts.slice(0, 2)));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(fxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+  }
 }
 
 /* 8. viewer features: I18N symmetry, diff comparison, masked share export */
@@ -663,6 +719,8 @@ if (loadApi) {
   badNumerics.memory.modules[0].speedMHz = "5600";
   badNumerics.gpus[0].vramBytes = -1024;
   badNumerics.storage.physical[0].smart.powerOnHours = "100";
+  badNumerics.storage.physical[0].smart.wearPercent = "12";
+  badNumerics.storage.physical[0].smart.totalWrittenBytes = -1;
   badNumerics.storage.logical[0].totalBytes = "1000";
   badNumerics.network[0].linkSpeedMbps = -1000;
   badNumerics.displays[0].width = "2560";
@@ -675,6 +733,8 @@ if (loadApi) {
     cleanedBadNumerics.memory.modules[0].speedMHz === null &&
     cleanedBadNumerics.gpus[0].vramBytes === null &&
     cleanedBadNumerics.storage.physical[0].smart.powerOnHours === null &&
+    cleanedBadNumerics.storage.physical[0].smart.wearPercent === null &&
+    cleanedBadNumerics.storage.physical[0].smart.totalWrittenBytes === null &&
     cleanedBadNumerics.storage.logical[0].totalBytes === null &&
     cleanedBadNumerics.network[0].linkSpeedMbps === null &&
     cleanedBadNumerics.displays[0].width === null &&
@@ -691,6 +751,8 @@ if (loadApi) {
     loadApi.state.report.memory.modules[0].speedMHz === null &&
     loadApi.state.report.gpus[0].vramBytes === null &&
     loadApi.state.report.storage.physical[0].smart.powerOnHours === null &&
+    loadApi.state.report.storage.physical[0].smart.wearPercent === null &&
+    loadApi.state.report.storage.physical[0].smart.totalWrittenBytes === null &&
     loadApi.state.report.storage.logical[0].totalBytes === null &&
     loadApi.state.report.network[0].linkSpeedMbps === null &&
     loadApi.state.report.displays[0].width === null &&

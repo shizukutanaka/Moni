@@ -363,10 +363,11 @@ motherboard_json="{\"manufacturer\":$(jstr "$mb_manufacturer"),\"product\":$(jst
 # this is strictly best-effort: when it is missing, or the drive cannot
 # be read (SMART reads usually need root), every field stays null and
 # the viewer shows "Unavailable". Only the summary is collected
-# (health, temperature, power-on hours / count), never raw attributes.
+# (health, temperature, power-on hours / count, wear, spare, total
+# written), never raw attributes.
 # "-n standby" keeps a sleeping drive asleep: the probe never wakes it.
 smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
-  local dev="$1" out="" status="" temp="" hours="" count=""
+  local dev="$1" out="" status="" temp="" hours="" count="" wear="" spare="" written=""
   if command -v smartctl >/dev/null 2>&1; then
     out="$(smartctl -n standby -H -A "/dev/$dev" 2>/dev/null)"
   fi
@@ -379,6 +380,12 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
     temp="$(printf '%s\n' "$out" | sed -n 's/^Temperature:[[:space:]]*\([0-9][0-9]*\)[[:space:]].*/\1/p' | head -n 1)"
     hours="$(printf '%s\n' "$out" | sed -n 's/^Power On Hours:[[:space:]]*\([0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
     count="$(printf '%s\n' "$out" | sed -n 's/^Power Cycles:[[:space:]]*\([0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
+    # NVMe health log: wear and spare are percentages; "Data Units
+    # Written" counts units of 1000 x 512 bytes.
+    wear="$(printf '%s\n' "$out" | sed -n 's/^Percentage Used:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*%.*/\1/p' | head -n 1)"
+    spare="$(printf '%s\n' "$out" | sed -n 's/^Available Spare:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*%.*/\1/p' | head -n 1)"
+    local units="$(printf '%s\n' "$out" | sed -n 's/^Data Units Written:[[:space:]]*\([0-9,][0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
+    if [ -n "$units" ]; then written=$((10#$units * 512000)); fi
     # ATA attribute table (194 = temperature, 9 = power-on hours,
     # 12 = power cycle count); the raw value is the last column.
     if [ -z "$temp" ]; then
@@ -390,13 +397,34 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
     if [ -z "$count" ]; then
       count="$(printf '%s\n' "$out" | awk '$1 == "12" && /Power_Cycle_Count/ { print $NF; exit }')"
     fi
+    # ATA wear/spare/written: attribute 233 (Media_Wearout_Indicator)
+    # counts down from 100 in its VALUE column, so wear is 100 minus
+    # VALUE; 232 (Available_Reservd_Space) VALUE is the spare percent;
+    # 241/246 (Total_LBAs_Written) raw counts 512-byte sectors. The
+    # VALUE column is zero-padded to 3 digits ("098"), so every value
+    # is forced through 10# decimal: a bare "098" would be invalid in
+    # JSON, and $((100 - 098)) would read it as octal and fail or
+    # silently compute the wrong number.
+    if [ -z "$wear" ]; then
+      local mwi="$(printf '%s\n' "$out" | awk '$1 == "233" && /Media_Wearout/ { print $4; exit }')"
+      case "$mwi" in '' | *[!0-9]*) : ;; *) wear=$((100 - 10#$mwi)) ;; esac
+    fi
+    if [ -z "$spare" ]; then
+      local ars="$(printf '%s\n' "$out" | awk '$1 == "232" && /Available_Reservd/ { print $4; exit }')"
+      case "$ars" in '' | *[!0-9]*) : ;; *) spare=$((10#$ars)) ;; esac
+    fi
+    if [ -z "$written" ]; then
+      local lbaw="$(printf '%s\n' "$out" | awk '($1 == "241" || $1 == "246") && /Total_LBAs_Written/ { print $NF; exit }')"
+      case "$lbaw" in '' | *[!0-9]*) : ;; *) written=$((10#$lbaw * 512)) ;; esac
+    fi
   fi
   local status_json='null'
   case "$status" in
     ok | warning | critical) status_json="\"$status\"" ;;
   esac
-  printf '{"status":%s,"temperatureC":%s,"powerOnHours":%s,"powerOnCount":%s}' \
-    "$status_json" "$(jnum_nonneg "$temp")" "$(jnum_nonneg "$hours")" "$(jnum_nonneg "$count")"
+  printf '{"status":%s,"temperatureC":%s,"powerOnHours":%s,"powerOnCount":%s,"wearPercent":%s,"sparePercent":%s,"totalWrittenBytes":%s}' \
+    "$status_json" "$(jnum_nonneg "$temp")" "$(jnum_nonneg "$hours")" "$(jnum_nonneg "$count")" \
+    "$(jnum_nonneg "$wear")" "$(jnum_nonneg "$spare")" "$(jnum_nonneg "$written")"
 }
 
 # ---------- Storage ----------
