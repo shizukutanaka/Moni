@@ -264,6 +264,7 @@ const I18N = {
     errFormat: "moni-report 形式ではない可能性があります（format フィールドが一致しません）。表示は試みます。",
     errVersion: "対応していないバージョンの moni-report です（version が 1 ではありません）。",
     errTooLarge: "ファイルが大きすぎます。moni-report の JSON ファイルかどうかを確認してください。",
+    errRead: "ファイルの読み取りに失敗しました。ファイルが開ける状態か確認してください。",
     na: "取得不可",
     catSystem: "システム概要",
     catCpu: "CPU",
@@ -388,6 +389,7 @@ const I18N = {
     errFormat: "This may not be a moni-report file (the format field does not match). Trying to display it anyway.",
     errVersion: "Unsupported moni-report version (version is not 1).",
     errTooLarge: "The file is too large. Please check that it is a moni-report JSON file.",
+    errRead: "The file could not be read. Please check that the file can be opened.",
     na: "Unavailable",
     catSystem: "System",
     catCpu: "CPU",
@@ -1195,6 +1197,7 @@ $("fileInput").addEventListener("change", (e) => {
   if (fileTooLarge(f)) { e.target.value = ""; return; }
   const reader = new FileReader();
   reader.onload = () => parseAndLoad(String(reader.result || ""));
+  reader.onerror = () => showError(t("errRead"));
   reader.readAsText(f);
   e.target.value = "";
 });
@@ -1228,6 +1231,7 @@ $("compareFileInput").addEventListener("change", (e) => {
     showError("");
     setCompare(state.report, sanitizeReport(obj));
   };
+  reader.onerror = () => showError(t("errRead"));
   reader.readAsText(f);
   e.target.value = "";
 });
@@ -1273,6 +1277,7 @@ window.addEventListener("drop", (e) => {
   if (f && !fileTooLarge(f)) {
     const reader = new FileReader();
     reader.onload = () => parseAndLoad(String(reader.result || ""));
+    reader.onerror = () => showError(t("errRead"));
     reader.readAsText(f);
   }
 });
