@@ -1053,6 +1053,8 @@ function capStringLengths(value, depth) {
   const keys = Object.keys(value);
   if (keys.length > MAX_OBJECT_KEYS) objectChanged = true;
   keys.slice(0, MAX_OBJECT_KEYS).forEach((key) => {
+    const cappedKey = key.length > MAX_STRING_LENGTH ? key.slice(0, MAX_STRING_LENGTH) : key;
+    if (cappedKey !== key) objectChanged = true;
     const capped = capStringLengths(value[key], depth + 1);
     if (capped !== value[key]) objectChanged = true;
     /* Define, never assign: a plain out["__proto__"] = ... would invoke
@@ -1062,7 +1064,7 @@ function capStringLengths(value, depth) {
        would then read as attacker-chosen values. defineProperty keeps
        "__proto__" an ordinary own data property, exactly as JSON.parse
        and object spread treat it. */
-    Object.defineProperty(out, key, { value: capped, enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(out, cappedKey, { value: capped, enumerable: true, writable: true, configurable: true });
   });
   return objectChanged ? out : value;
 }
