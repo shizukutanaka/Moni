@@ -366,6 +366,15 @@ motherboard_json="{\"manufacturer\":$(jstr "$mb_manufacturer"),\"product\":$(jst
 # (health, temperature, power-on hours / count, wear, spare, total
 # written), never raw attributes.
 # "-n standby" keeps a sleeping drive asleep: the probe never wakes it.
+smart_append_reason() {
+  local frag="$1" key="$2" value="$3" reason="$4"
+  if [ -z "$value" ]; then
+    if [ -n "$frag" ]; then frag="$frag,"; fi
+    frag="$frag\"$key\":\"$reason\""
+  fi
+  printf '%s' "$frag"
+}
+
 smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
   local dev="$1" out="" status="" temp="" hours="" count="" wear="" spare="" written=""
   if command -v smartctl >/dev/null 2>&1; then
@@ -422,9 +431,24 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
   case "$status" in
     ok | warning | critical) status_json="\"$status\"" ;;
   esac
-  printf '{"status":%s,"temperatureC":%s,"powerOnHours":%s,"powerOnCount":%s,"wearPercent":%s,"sparePercent":%s,"totalWrittenBytes":%s}' \
+  local base_reason="not-reported"
+  if ! command -v smartctl >/dev/null 2>&1; then
+    base_reason="smartctl-missing"
+  elif [ -z "$out" ]; then
+    base_reason="smartctl-read-failed"
+  fi
+  local reasons="" reasons_json="null"
+  reasons="$(smart_append_reason "$reasons" status "$status" "$base_reason")"
+  reasons="$(smart_append_reason "$reasons" temperatureC "$temp" "$base_reason")"
+  reasons="$(smart_append_reason "$reasons" powerOnHours "$hours" "$base_reason")"
+  reasons="$(smart_append_reason "$reasons" powerOnCount "$count" "$base_reason")"
+  reasons="$(smart_append_reason "$reasons" wearPercent "$wear" "$base_reason")"
+  reasons="$(smart_append_reason "$reasons" sparePercent "$spare" "$base_reason")"
+  reasons="$(smart_append_reason "$reasons" totalWrittenBytes "$written" "$base_reason")"
+  if [ -n "$reasons" ]; then reasons_json="{$reasons}"; fi
+  printf '{"status":%s,"temperatureC":%s,"powerOnHours":%s,"powerOnCount":%s,"wearPercent":%s,"sparePercent":%s,"totalWrittenBytes":%s,"unavailableReasons":%s}' \
     "$status_json" "$(jnum_nonneg "$temp")" "$(jnum_nonneg "$hours")" "$(jnum_nonneg "$count")" \
-    "$(jnum_nonneg "$wear")" "$(jnum_nonneg "$spare")" "$(jnum_nonneg "$written")"
+    "$(jnum_nonneg "$wear")" "$(jnum_nonneg "$spare")" "$(jnum_nonneg "$written")" "$reasons_json"
 }
 
 # ---------- Storage ----------

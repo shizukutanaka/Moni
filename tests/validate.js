@@ -92,6 +92,18 @@ function validateReport(rep) {
       need(isNNum(sm.wearPercent), "storage.physical[" + i + "].smart.wearPercent");
       need(isNNum(sm.sparePercent), "storage.physical[" + i + "].smart.sparePercent");
       need(isNNum(sm.totalWrittenBytes), "storage.physical[" + i + "].smart.totalWrittenBytes");
+      if (!isNil(sm.unavailableReasons)) {
+        const reasons = sm.unavailableReasons;
+        const reasonFields = ["status", "temperatureC", "powerOnHours", "powerOnCount", "wearPercent", "sparePercent", "totalWrittenBytes"];
+        const reasonCodes = ["not-reported", "platform-not-exposed", "smartctl-missing", "smartctl-read-failed", "windows-api-unavailable", "windows-counter-read-failed"];
+        need(typeof reasons === "object" && !Array.isArray(reasons), "storage.physical[" + i + "].smart.unavailableReasons must be an object or null");
+        if (typeof reasons === "object" && !Array.isArray(reasons)) {
+          Object.keys(reasons).forEach((key) => {
+            need(reasonFields.includes(key), "storage.physical[" + i + "].smart.unavailableReasons has unknown field " + key);
+            need(reasonCodes.includes(reasons[key]), "storage.physical[" + i + "].smart.unavailableReasons." + key);
+          });
+        }
+      }
     }
   });
   need(Array.isArray(st.logical), "storage.logical must be an array");
@@ -188,6 +200,10 @@ check("sample report carries SMART wear, spare and total written fields",
   sampleSmart[0].wearPercent === 12 && sampleSmart[0].sparePercent === 98 &&
   typeof sampleSmart[0].totalWrittenBytes === "number" &&
   sampleSmart[1].wearPercent === null && sampleSmart[1].sparePercent === null);
+check("sample report carries SMART unavailable reasons for null fields",
+  sampleSmart[1].unavailableReasons &&
+  sampleSmart[1].unavailableReasons.wearPercent === "not-reported" &&
+  sampleSmart[1].unavailableReasons.sparePercent === "platform-not-exposed");
 check("sample-report.json is marked as sample data", sample.sampleData === true);
 
 /* 2. embedded sample in index.html */
@@ -217,7 +233,7 @@ const schemaKeys = ["computerName", "manufacturer", "model", "osName", "osVersio
   "capacityBytes", "speedMHz", "partNumber", "vramBytes", "driverVersion", "biosVersion",
   "biosDate", "physical", "logical", "drive", "fileSystem", "freeBytes",
   "smart", "temperatureC", "powerOnHours", "powerOnCount", "wearPercent", "sparePercent",
-  "totalWrittenBytes", "ipv4", "ipv6",
+  "totalWrittenBytes", "unavailableReasons", "ipv4", "ipv6",
   "macAddress", "linkSpeedMbps", "width", "height", "refreshRateHz", "chargePercent",
   "designCapacityMWh", "fullChargeCapacityMWh", "peripherals", "moni-report", "collectedAt"];
 const missingKeys = schemaKeys.filter((k) => !ps1.includes(k));
@@ -318,6 +334,82 @@ if (fs.existsSync(shPath)) {
       fs.rmSync(fx, { recursive: true, force: true });
     } catch (e) {
       check(fxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+
+    const nvmeFxName = "collect.sh parses NVMe wear, spare and total written values (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-smart-nvme-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      const fixture = [
+        "smartctl 7.4 (fixture)",
+        "SMART overall-health self-assessment test result: PASSED",
+        "SMART/Health Information (NVMe Log 0x02)",
+        "Critical Warning:                   0x00",
+        "Temperature:                        36 Celsius",
+        "Available Spare:                    98%",
+        "Available Spare Threshold:          10%",
+        "Percentage Used:                    12%",
+        "Data Units Read:                    20,000,000 [10.2 TB]",
+        "Data Units Written:                 45,898,437 [23.5 TB]",
+        "Host Read Commands:                 1000000",
+        "Host Write Commands:                2000000",
+        "Controller Busy Time:               123",
+        "Power Cycles:                       812",
+        "Power On Hours:                     3,210",
+        ""
+      ].join("\n");
+      fs.writeFileSync(path.join(binDir, "smartctl"),
+        "#!/bin/sh\ncat <<'MONI_EOF'\n" + fixture + "MONI_EOF\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(binDir, "lsblk"),
+        "#!/bin/sh\ncase \" $* \" in *LABEL*) exit 0 ;;\nesac\n" +
+        "echo 'NAME=\"nvme0n1\" MODEL=\"Fixture NVMe\" SIZE=\"500107862016\" TRAN=\"nvme\" ROTA=\"0\" TYPE=\"disk\"'\n",
+        { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (nvme fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const smarts = (live.storage.physical || []).map((d) => d.smart).filter(Boolean);
+      const hit = smarts.find((sm) => sm.status === "ok" && sm.temperatureC === 36 &&
+        sm.powerOnHours === 3210 && sm.powerOnCount === 812 && sm.wearPercent === 12 &&
+        sm.sparePercent === 98 && sm.totalWrittenBytes === 45898437 * 512000 &&
+        sm.unavailableReasons === null);
+      check(nvmeFxName, !!hit, "smarts: " + JSON.stringify(smarts.slice(0, 2)));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(nvmeFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+
+    const failedFxName = "collect.sh reports why SMART values are unavailable when smartctl cannot read (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-smart-failed-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      fs.writeFileSync(path.join(binDir, "smartctl"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(binDir, "lsblk"),
+        "#!/bin/sh\ncase \" $* \" in *LABEL*) exit 0 ;;\nesac\n" +
+        "echo 'NAME=\"sda\" MODEL=\"Fixture SSD\" SIZE=\"500107862016\" TRAN=\"sata\" ROTA=\"0\" TYPE=\"disk\"'\n",
+        { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (failed fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const smarts = (live.storage.physical || []).map((d) => d.smart).filter(Boolean);
+      const hit = smarts.find((sm) => sm.status === null && sm.temperatureC === null &&
+        sm.powerOnHours === null && sm.powerOnCount === null && sm.wearPercent === null &&
+        sm.sparePercent === null && sm.totalWrittenBytes === null && sm.unavailableReasons &&
+        ["status", "temperatureC", "powerOnHours", "powerOnCount", "wearPercent", "sparePercent", "totalWrittenBytes"]
+          .every((key) => sm.unavailableReasons[key] === "smartctl-read-failed"));
+      check(failedFxName, !!hit, "smarts: " + JSON.stringify(smarts.slice(0, 2)));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(failedFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
     }
   }
 }
@@ -830,6 +922,19 @@ if (loadApi) {
       okDriveGroup.rows[0].display === "C: (Windows)",
       "null drive: " + JSON.stringify(nullDriveGroup.rows[0].display) +
       ", normal drive: " + JSON.stringify(okDriveGroup.rows[0].display));
+
+    const smartSections = renderApi.buildSections(loadApi.sanitizeReport(JSON.parse(JSON.stringify(sample))));
+    const physicalGroup = smartSections.find((section) => section.title === "catStorage")
+      .groups.find((group) => group.subtitle === "fPhysicalDisks");
+    const wearRows = physicalGroup.rows.filter((r) => r.label === "fSmartWear");
+    const spareRows = physicalGroup.rows.filter((r) => r.label === "fSmartSpare");
+    check("rendering shows localized SMART unavailable reasons without hiding the unavailable state",
+      wearRows.length === 2 && spareRows.length === 2 &&
+      wearRows[0].display === "12 %" && wearRows[0].na === false &&
+      wearRows[1].display === "na (smartReasonNotReported)" && wearRows[1].na === true &&
+      spareRows[1].display === "na (smartReasonPlatformNotExposed)" && spareRows[1].na === true,
+      "wear: " + JSON.stringify(wearRows.map((r) => r.display)) +
+      ", spare: " + JSON.stringify(spareRows.map((r) => r.display)));
   }
 }
 
@@ -856,6 +961,13 @@ if (fs.existsSync(macPath)) {
     const macSample = JSON.parse(fs.readFileSync(macSamplePath, "utf8"));
     const macErrs = validateReport(macSample);
     check("sample-report-mac.json conforms to schema", macErrs.length === 0, macErrs.join("; "));
+    const macSmart = (macSample.storage.physical || []).map((d) => d.smart || {});
+    check("sample-report-mac.json carries SMART counters and platform unavailable reasons",
+      macSmart.length > 0 && macSmart.every((sm) =>
+        "wearPercent" in sm && "sparePercent" in sm && "totalWrittenBytes" in sm &&
+        sm.unavailableReasons && sm.unavailableReasons.wearPercent === "platform-not-exposed" &&
+        sm.unavailableReasons.sparePercent === "platform-not-exposed" &&
+        sm.unavailableReasons.totalWrittenBytes === "platform-not-exposed"));
     check("sample-report-mac.json is marked as sample data", macSample.sampleData === true);
     check("sample-report-mac.json comes from collect-mac.sh",
       typeof macSample.collector === "string" && macSample.collector.includes("collect-mac.sh"));
