@@ -282,6 +282,21 @@ mb_bios_version="${mb_bios_version%% (*}" # drop any " (iBridge: ...)" suffix
 motherboard_json="{\"manufacturer\":null,\"product\":null,\"biosVersion\":$(jstr_plain "$mb_bios_version"),\"biosDate\":null}"
 
 # ---------- Storage ----------
+smart_json_for_mac() {
+  local raw="$(trim "$1")" status="" status_json='null' status_reason=""
+  case "$raw" in
+    Verified) status="ok" ;;
+    Failing) status="critical" ;;
+  esac
+  if [ -n "$status" ]; then
+    status_json="\"$status\""
+  else
+    status_reason='"status":"not-reported",'
+  fi
+  printf '{"status":%s,"temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null,"unavailableReasons":{%s"temperatureC":"platform-not-exposed","powerOnHours":"platform-not-exposed","powerOnCount":"platform-not-exposed","wearPercent":"platform-not-exposed","sparePercent":"platform-not-exposed","totalWrittenBytes":"platform-not-exposed"}}' \
+    "$status_json" "$status_reason"
+}
+
 phys_fragments=()
 disk_ids="$(diskutil list physical 2>/dev/null | awk '/^\/dev\//{print $1}')"
 for dnode in $disk_ids; do
@@ -306,11 +321,7 @@ for dnode in $disk_ids; do
   # / "Failing" / "Not Supported"); macOS exposes no temperature or
   # power-on counters through its standard tools, so those stay null.
   d_smart="$(printf '%s\n' "$d_info" | sed -n 's/^[[:space:]]*SMART Status:[[:space:]]*//p' | head -n 1)"
-  case "$(trim "$d_smart")" in
-    Verified) smart_json='{"status":"ok","temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null}' ;;
-    Failing) smart_json='{"status":"critical","temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null}' ;;
-    *) smart_json='{"status":null,"temperatureC":null,"powerOnHours":null,"powerOnCount":null,"wearPercent":null,"sparePercent":null,"totalWrittenBytes":null}' ;;
-  esac
+  smart_json="$(smart_json_for_mac "$d_smart")"
   phys_fragments+=("{\"model\":$(jstr "$d_model"),\"sizeBytes\":$(jnum_pos "$d_size"),\"mediaType\":$media_json,\"busType\":$bus_json,\"smart\":$smart_json}")
 done
 

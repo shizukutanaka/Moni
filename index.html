@@ -233,7 +233,7 @@ footer{width:100%; padding:0 10px 6px; color:var(--faint); font-size:11px}
 
 /* ===== Sample report: fictional PC, for display verification only.
    Kept in sync with sample-report.json (checked by tests/validate.js). ===== */
-const SAMPLE_REPORT = {"battery":null,"collectedAt":"2026-01-15T10:30:00+09:00","collector":"Moni collect.ps1 1.0.0","cpu":{"cores":20,"logicalProcessors":28,"maxClockMHz":5600,"name":"SampleCore i7-14700K (fictional)"},"displays":[{"height":1440,"name":"Sample Display 27 (fictional)","refreshRateHz":144,"width":2560},{"height":1080,"name":"Sample Display 24 (fictional)","refreshRateHz":60,"width":1920}],"format":"moni-report","gpus":[{"driverVersion":"32.0.15.6601","name":"SampleForce RTX 4070 (fictional)","vramBytes":12884901888},{"driverVersion":"32.0.101.5972","name":"Sample UHD Graphics 770 (fictional)","vramBytes":null}],"memory":{"modules":[{"capacityBytes":34359738368,"manufacturer":"Sample Memory Co.","partNumber":"SM-D5-5600-32G","speedMHz":5600,"type":"DDR5"},{"capacityBytes":34359738368,"manufacturer":"Sample Memory Co.","partNumber":"SM-D5-5600-32G","speedMHz":5600,"type":"DDR5"}],"totalBytes":68719476736},"motherboard":{"biosDate":"2025-09-12","biosVersion":"1.20","manufacturer":"Sample Board Works","product":"SBW Z790 SAMPLE"},"network":[{"description":"Sample I226-V Gigabit Network Connection (fictional)","ipv4":["192.168.1.50"],"ipv6":["fe80::1a2b:3c4d:5e6f:7788"],"linkSpeedMbps":1000,"macAddress":"AA-BB-CC-DD-EE-FF","name":"Ethernet","status":"Up"},{"description":"Sample AX211 Wi-Fi 6E (fictional)","ipv4":[],"ipv6":[],"linkSpeedMbps":null,"macAddress":"11-22-33-44-55-66","name":"Wi-Fi","status":"Disconnected"}],"peripherals":[{"description":"USB Input Device","name":"Sample USB Keyboard (fictional)"},{"description":"USB Input Device","name":"Sample Wireless Mouse (fictional)"},{"description":"USB Audio Device","name":"Sample USB Audio DAC (fictional)"},{"description":"USB Mass Storage Device","name":"Sample Portable SSD 1TB (fictional)"}],"sampleData":true,"storage":{"logical":[{"drive":"C:","fileSystem":"NTFS","freeBytes":812345671680,"label":"Windows","totalBytes":1999307276288},{"drive":"D:","fileSystem":"NTFS","freeBytes":2987654320128,"label":"Data","totalBytes":4000785960960}],"physical":[{"busType":"NVMe","mediaType":"SSD","model":"Sample SSD SN850X 2TB (fictional)","sizeBytes":2000398934016,"smart":{"powerOnCount":812,"powerOnHours":3210,"sparePercent":98,"status":"ok","temperatureC":42,"totalWrittenBytes":23500000000000,"wearPercent":12}},{"busType":"SATA","mediaType":"HDD","model":"Sample HDD Barracuda 4TB (fictional)","sizeBytes":4000787030016,"smart":{"powerOnCount":964,"powerOnHours":18240,"sparePercent":null,"status":"ok","temperatureC":33,"totalWrittenBytes":5123456789012,"wearPercent":null}}]},"system":{"computerName":"SAMPLE-DESKTOP","manufacturer":"Sample Systems Inc.","model":"Sample Tower 5000","osBuild":"26200","osName":"Microsoft Windows 11 Pro","osVersion":"10.0.26200","uptimeSeconds":93784},"version":1};
+const SAMPLE_REPORT = {"battery":null,"collectedAt":"2026-01-15T10:30:00+09:00","collector":"Moni collect.ps1 1.0.0","cpu":{"cores":20,"logicalProcessors":28,"maxClockMHz":5600,"name":"SampleCore i7-14700K (fictional)"},"displays":[{"height":1440,"name":"Sample Display 27 (fictional)","refreshRateHz":144,"width":2560},{"height":1080,"name":"Sample Display 24 (fictional)","refreshRateHz":60,"width":1920}],"format":"moni-report","gpus":[{"driverVersion":"32.0.15.6601","name":"SampleForce RTX 4070 (fictional)","vramBytes":12884901888},{"driverVersion":"32.0.101.5972","name":"Sample UHD Graphics 770 (fictional)","vramBytes":null}],"memory":{"modules":[{"capacityBytes":34359738368,"manufacturer":"Sample Memory Co.","partNumber":"SM-D5-5600-32G","speedMHz":5600,"type":"DDR5"},{"capacityBytes":34359738368,"manufacturer":"Sample Memory Co.","partNumber":"SM-D5-5600-32G","speedMHz":5600,"type":"DDR5"}],"totalBytes":68719476736},"motherboard":{"biosDate":"2025-09-12","biosVersion":"1.20","manufacturer":"Sample Board Works","product":"SBW Z790 SAMPLE"},"network":[{"description":"Sample I226-V Gigabit Network Connection (fictional)","ipv4":["192.168.1.50"],"ipv6":["fe80::1a2b:3c4d:5e6f:7788"],"linkSpeedMbps":1000,"macAddress":"AA-BB-CC-DD-EE-FF","name":"Ethernet","status":"Up"},{"description":"Sample AX211 Wi-Fi 6E (fictional)","ipv4":[],"ipv6":[],"linkSpeedMbps":null,"macAddress":"11-22-33-44-55-66","name":"Wi-Fi","status":"Disconnected"}],"peripherals":[{"description":"USB Input Device","name":"Sample USB Keyboard (fictional)"},{"description":"USB Input Device","name":"Sample Wireless Mouse (fictional)"},{"description":"USB Audio Device","name":"Sample USB Audio DAC (fictional)"},{"description":"USB Mass Storage Device","name":"Sample Portable SSD 1TB (fictional)"}],"sampleData":true,"storage":{"logical":[{"drive":"C:","fileSystem":"NTFS","freeBytes":812345671680,"label":"Windows","totalBytes":1999307276288},{"drive":"D:","fileSystem":"NTFS","freeBytes":2987654320128,"label":"Data","totalBytes":4000785960960}],"physical":[{"busType":"NVMe","mediaType":"SSD","model":"Sample SSD SN850X 2TB (fictional)","sizeBytes":2000398934016,"smart":{"powerOnCount":812,"powerOnHours":3210,"sparePercent":98,"status":"ok","temperatureC":42,"totalWrittenBytes":23500000000000,"wearPercent":12}},{"busType":"SATA","mediaType":"HDD","model":"Sample HDD Barracuda 4TB (fictional)","sizeBytes":4000787030016,"smart":{"powerOnCount":964,"powerOnHours":18240,"sparePercent":null,"status":"ok","temperatureC":33,"totalWrittenBytes":5123456789012,"unavailableReasons":{"sparePercent":"platform-not-exposed","wearPercent":"not-reported"},"wearPercent":null}}]},"system":{"computerName":"SAMPLE-DESKTOP","manufacturer":"Sample Systems Inc.","model":"Sample Tower 5000","osBuild":"26200","osName":"Microsoft Windows 11 Pro","osVersion":"10.0.26200","uptimeSeconds":93784},"version":1};
 
 const I18N = {
   ja: {
@@ -313,6 +313,12 @@ const I18N = {
     smartOk: "正常",
     smartWarning: "注意",
     smartCritical: "異常",
+    smartReasonNotReported: "ドライブまたは OS が値を返しませんでした",
+    smartReasonPlatformNotExposed: "この OS の標準的な取得経路では公開されていません",
+    smartReasonSmartctlMissing: "smartctl（smartmontools）が見つかりません",
+    smartReasonSmartctlReadFailed: "smartctl がドライブを読めませんでした（権限・スリープ・非対応の可能性）",
+    smartReasonWindowsApiUnavailable: "Windows のディスク情報 API を利用できませんでした",
+    smartReasonWindowsCounterReadFailed: "Windows の信頼性カウンタを読めませんでした（管理者権限が必要な場合があります）",
     fDrive: "ドライブ",
     fLabel: "ラベル",
     fFileSystem: "ファイルシステム",
@@ -348,7 +354,7 @@ const I18N = {
     diffNone: "比較対象の項目に違いはありませんでした。",
     diffClose: "比較を閉じる",
     diffShowUnchanged: "変更のない項目を表示",
-    diffExcludedNote: "比較対象外（デバイスの変更ではなく、その時々で変わる値）: 収集日時、稼働時間、ドライブの空き容量、バッテリーの充電率と状態、ネットワークの接続状態、ディスクの SMART 温度と電源投入時間・回数。",
+    diffExcludedNote: "比較対象外（デバイスの変更ではなく、その時々で変わる値）: 収集日時、稼働時間、ドライブの空き容量、バッテリーの充電率と状態、ネットワークの接続状態、ディスクの SMART 温度と電源投入時間・回数・摩耗率・予備領域・総書込み量。",
     shareTitle: "共有用に書き出し",
     shareIntro: "詳しい人に見せて相談するための書き出しです。ファイルはこの端末の中で作られ、どこにも送信されません。保存先はあなたが選びます。",
     shareMaskOn: "個人を特定しうる項目を伏せる（推奨）",
@@ -438,6 +444,12 @@ const I18N = {
     smartOk: "Healthy",
     smartWarning: "Warning",
     smartCritical: "Failing",
+    smartReasonNotReported: "the drive or OS did not report a value",
+    smartReasonPlatformNotExposed: "the platform's standard collection path does not expose it",
+    smartReasonSmartctlMissing: "smartctl (smartmontools) was not found",
+    smartReasonSmartctlReadFailed: "smartctl could not read the drive (permissions, sleep state, or unsupported device)",
+    smartReasonWindowsApiUnavailable: "the Windows disk information API was unavailable",
+    smartReasonWindowsCounterReadFailed: "the Windows reliability counter could not be read (administrator rights may be required)",
     fDrive: "Drive",
     fLabel: "Label",
     fFileSystem: "File system",
@@ -473,7 +485,7 @@ const I18N = {
     diffNone: "No differences in the compared items.",
     diffClose: "Close comparison",
     diffShowUnchanged: "Show unchanged items",
-    diffExcludedNote: "Not compared (values that change on their own, not device changes): collection time, uptime, free disk space, battery charge and status, network connection status, disk SMART temperature and power-on hours/count.",
+    diffExcludedNote: "Not compared (values that change on their own, not device changes): collection time, uptime, free disk space, battery charge and status, network connection status, disk SMART temperature, power-on hours/count, wear, spare and total written.",
     shareTitle: "Export for sharing",
     shareIntro: "This creates a copy to show someone knowledgeable for advice. The file is created on this device and is never sent anywhere. You choose where to save it.",
     shareMaskOn: "Hide identifying items (recommended)",
@@ -522,6 +534,29 @@ function fmtSmartStatus(s) {
   if (s === "warning") return t("smartWarning");
   if (s === "critical") return t("smartCritical");
   return null;
+}
+function smartReason(sm, key) {
+  const reasons = sm && sm.unavailableReasons;
+  if (!reasons || typeof reasons !== "object" || Array.isArray(reasons)) return null;
+  const labelKey = {
+    "not-reported": "smartReasonNotReported",
+    "platform-not-exposed": "smartReasonPlatformNotExposed",
+    "smartctl-missing": "smartReasonSmartctlMissing",
+    "smartctl-read-failed": "smartReasonSmartctlReadFailed",
+    "windows-api-unavailable": "smartReasonWindowsApiUnavailable",
+    "windows-counter-read-failed": "smartReasonWindowsCounterReadFailed"
+  }[reasons[key]];
+  return labelKey ? t(labelKey) : null;
+}
+function smartValue(sm, key, formatted) {
+  if (!isNil(formatted)) return formatted;
+  const reason = smartReason(sm, key);
+  return reason ? t("na") + " (" + reason + ")" : null;
+}
+function smartRow(label, sm, key, formatted) {
+  const r = row(label, smartValue(sm, key, formatted));
+  if (isNil(formatted)) r.na = true;
+  return r;
 }
 
 /* ---------- row / card builders ----------
@@ -605,13 +640,13 @@ function buildSections(rep) {
       row(t("fSize"), fmtBytes(d.sizeBytes)),
       row(t("fMediaType"), d.mediaType),
       row(t("fBusType"), d.busType),
-      row(t("fSmartStatus"), fmtSmartStatus(sm.status)),
-      row(t("fSmartTemp"), isNil(sm.temperatureC) ? null : sm.temperatureC + " °C"),
-      row(t("fSmartHours"), isNil(sm.powerOnHours) ? null : sm.powerOnHours + " " + t("hours")),
-      row(t("fSmartCount"), sm.powerOnCount),
-      row(t("fSmartWear"), isNil(sm.wearPercent) ? null : sm.wearPercent + " %"),
-      row(t("fSmartSpare"), isNil(sm.sparePercent) ? null : sm.sparePercent + " %"),
-      row(t("fSmartWritten"), fmtBytes(sm.totalWrittenBytes))
+      smartRow(t("fSmartStatus"), sm, "status", fmtSmartStatus(sm.status)),
+      smartRow(t("fSmartTemp"), sm, "temperatureC", isNil(sm.temperatureC) ? null : sm.temperatureC + " °C"),
+      smartRow(t("fSmartHours"), sm, "powerOnHours", isNil(sm.powerOnHours) ? null : sm.powerOnHours + " " + t("hours")),
+      smartRow(t("fSmartCount"), sm, "powerOnCount", sm.powerOnCount),
+      smartRow(t("fSmartWear"), sm, "wearPercent", isNil(sm.wearPercent) ? null : sm.wearPercent + " %"),
+      smartRow(t("fSmartSpare"), sm, "sparePercent", isNil(sm.sparePercent) ? null : sm.sparePercent + " %"),
+      smartRow(t("fSmartWritten"), sm, "totalWrittenBytes", fmtBytes(sm.totalWrittenBytes))
     ];
   }) });
   const logicalRows = [];
@@ -686,7 +721,8 @@ function buildSections(rep) {
    Deliberately NOT compared (they change without any device change):
    collectedAt, uptime, free disk space, battery charge/status, the
    network connection status and the SMART temperature / power-on
-   hours / power-on count. The SMART health status IS compared: a disk
+   hours / power-on count / wear / spare / total written. The SMART
+   health status IS compared: a disk
    going from healthy to failing is a device change. This list is
    also shown in the UI. */
 function flattenReport(rep) {

@@ -66,6 +66,9 @@ app.whenReady().then(async () => {
     check("T7 sample values rendered", s.bodyText.includes("SAMPLE-DESKTOP") && s.bodyText.includes("DDR5") && s.bodyText.includes("2560 × 1440") && s.bodyText.includes("192.168.1.50"), "");
     check("T8 battery=null shows 'なし' wording", s.bodyText.includes("バッテリーは搭載されていません"), "");
     check("T9 null VRAM shown as 取得不可", s.bodyText.includes("取得不可"), "");
+    check("T9b SMART unavailable values include their reasons",
+      s.bodyText.includes("ドライブまたは OS が値を返しませんでした") &&
+      s.bodyText.includes("この OS の標準的な取得経路では公開されていません"), "");
     check("T10 logical drive usage bar rendered", await js(`document.querySelectorAll('#cards .bar > div').length`) >= 1);
 
     /* Text export */

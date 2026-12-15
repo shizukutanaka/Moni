@@ -13,7 +13,7 @@ Moni の全機能・到達方法・識別子・上限を、現行コード（`in
 | Windows で収集 | `collect.bat` をダブルクリック（内部で `collect.ps1` を Windows PowerShell で実行） | 出力は同じフォルダの `moni-report.json`。`collect.ps1` は UTF-16LE with BOM（検証テストが固定） |
 | Linux で収集 | `collect.sh` を実行（`chmod +x` 後 `./collect.sh`） | `/proc`・`/sys` と標準コマンドのみ。出力 `moni-report.json` |
 | macOS で収集 | `collect-mac.sh` を実行 | `system_profiler`・`diskutil` 等の標準コマンドのみ。出力 `moni-report.json` |
-| レポート形式 | 全収集スクリプト共通 | `format` は `"moni-report"`、`version` は `1` のみ受理。`collector` は `"Moni collect.ps1 1.0.0"`／`"Moni collect.sh 1.0.0"`／`"Moni collect-mac.sh 1.0.0"`。取れなかった項目は推測で埋めず null |
+| レポート形式 | 全収集スクリプト共通 | `format` は `"moni-report"`、`version` は `1` のみ受理。`collector` は `"Moni collect.ps1 1.0.0"`／`"Moni collect.sh 1.0.0"`／`"Moni collect-mac.sh 1.0.0"`。取れなかった項目は推測で埋めず null。SMART では null の理由コードを `smart.unavailableReasons` に任意フィールドとして持てる |
 
 ### 1.2 ビューア: 読み込み経路（`index.html`）
 
@@ -33,7 +33,7 @@ Moni の全機能・到達方法・識別子・上限を、現行コード（`in
 | カテゴリ別カード表示 | レポート読み込みで自動表示 | `#reportArea`、`#cards`、生成は `buildSections()` → `renderReport()`。カテゴリは10種で順序は `CAT_ORDER`: システム概要／CPU／メモリ／GPU／マザーボード／ストレージ／ネットワーク／ディスプレイ／バッテリー／USB・周辺デバイス |
 | 収集メタ情報 | レポート上部に表示 | `#reportMeta`（収集日時 `collectedAt`・収集元 `collector`） |
 | 項目検索 | レポート表示中の検索欄に入力 | `#searchInput` → `applySearch()`（行の `data-search` 属性＝ラベル＋表示値で照合）。一致なしで `#noMatch` を表示 |
-| 取得不可の表示 | 取れなかった項目は「取得不可」 | `row()` が null／空を `t("na")` にする。推測で埋めない |
+| 取得不可の表示 | 取れなかった項目は「取得不可」 | `row()` が null／空を `t("na")` にする。推測で埋めない。SMART の理由コードがある項目は `smartRow()` が「取得不可（理由）」を表示し、行は引き続き取得不可として扱う |
 | 言語切替（日本語／英語） | ヘッダー右のセレクト | `#langSel`（`ja`／`en`）→ `setLang()`。選択は `localStorage` のキー `moni-lang` に保存。文言は `I18N` の `ja`／`en`（キーの対称性は検証テストが固定） |
 
 ### 1.4 ビューア: レポート比較
@@ -109,7 +109,7 @@ Moni の全機能・到達方法・識別子・上限を、現行コード（`in
 
 ## 4. 確かめ方
 
-- **検証テスト全走**: `npm test`（= `node tests/validate.js`）。現行は **92 件全合格**（2026-12-12 実測）。内訳はサンプルとスキーマの適合、`SAMPLE_REPORT` と `sample-report.json` の一致、収集スクリプト3種のスキーマキー網羅と読み取り専用であること（ネットワーク送信・変更コマンドの不在）、I18N の対称性、比較とマスクの検証、デスクトップ版のサイズ検査の整合など。
+- **検証テスト全走**: `npm test`（= `node tests/validate.js`）。現行は **103 件全合格**（2026-12-15 実測）。内訳はサンプルとスキーマの適合、`SAMPLE_REPORT` と `sample-report.json` の一致、収集スクリプト3種のスキーマキー網羅と読み取り専用であること（ネットワーク送信・変更コマンドの不在）、I18N の対称性、比較とマスクの検証、デスクトップ版のサイズ検査の整合など。
 - **デスクトップ版の起動確認**: `npm run test:desktop`（正常・不正なレポートで起動確認）。
 - **実 UI 検証**: `npm run test:ui`（Electron + Xvfb で `tests/ui-test` を実行。比較・マスクを含む）。
 - **数字の数え直し**: 上限は `index.html` 内の定数定義（`MAX_INPUT_TEXT_LENGTH`、`ARRAY_COUNT_LIMITS` 等）を grep する。カテゴリ数は `CAT_ORDER` の要素数。収集側の形式は各スクリプト末尾のレポート組み立て行（`format`／`version`／`collector`）を見る。
