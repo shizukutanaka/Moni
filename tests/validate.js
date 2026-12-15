@@ -731,6 +731,16 @@ if (loadApi) {
     else if (v !== null && typeof v === "object") Object.keys(v).forEach((k) => collectStrings(v[k], out));
     return out;
   };
+  const collectKeys = (v, out = []) => {
+    if (Array.isArray(v)) v.forEach((item) => collectKeys(item, out));
+    else if (v !== null && typeof v === "object") {
+      Object.keys(v).forEach((k) => {
+        out.push(k);
+        collectKeys(v[k], out);
+      });
+    }
+    return out;
+  };
   const cleanedLongStrings = loadApi.sanitizeReport(longStrings);
   check("sanitizeReport caps string lengths and keeps leading characters",
     collectStrings(cleanedLongStrings).every((v) => v.length <= 512) &&
@@ -744,6 +754,35 @@ if (loadApi) {
     loadApi.state.report.system.computerName === longText.slice(0, 512) &&
     loadApi.state.report.peripherals.every((p) => p.name === longText.slice(0, 512) && p.description === longText.slice(0, 512)) &&
     loadApi.state.report.network[0].ipv4.every((ip) => ip === longText.slice(0, 512)));
+
+  const exactLengthKey = "e".repeat(512);
+  const overlongKey = "k".repeat(600);
+  const collisionPrefix = "c".repeat(512);
+  const collisionFirstKey = collisionPrefix + "-first";
+  const collisionSecondKey = collisionPrefix + "-second";
+  const longKeys = JSON.parse(JSON.stringify(sample));
+  longKeys.extraKeys = {
+    [overlongKey]: "overlong-key-value",
+    [exactLengthKey]: "exact-key-value",
+    [collisionFirstKey]: "collision-first-value",
+    [collisionSecondKey]: "collision-second-value"
+  };
+  const cleanedLongKeys = loadApi.sanitizeReport(longKeys);
+  check("sanitizeReport caps object key lengths and preserves values",
+    collectKeys(cleanedLongKeys).every((k) => k.length <= 512) &&
+    cleanedLongKeys.extraKeys[overlongKey.slice(0, 512)] === "overlong-key-value" &&
+    cleanedLongKeys.extraKeys[exactLengthKey] === "exact-key-value" &&
+    Object.keys(cleanedLongKeys.extraKeys).filter((k) => k === collisionPrefix).length === 1 &&
+    cleanedLongKeys.extraKeys[collisionPrefix] === "collision-second-value");
+
+  const longKeysLoaded = loadApi.parseAndLoad(JSON.stringify(longKeys));
+  check("parseAndLoad applies object key length limits",
+    longKeysLoaded === true &&
+    collectKeys(loadApi.state.report).every((k) => k.length <= 512) &&
+    loadApi.state.report.extraKeys[overlongKey.slice(0, 512)] === "overlong-key-value" &&
+    loadApi.state.report.extraKeys[exactLengthKey] === "exact-key-value" &&
+    Object.keys(loadApi.state.report.extraKeys).filter((k) => k === collisionPrefix).length === 1 &&
+    loadApi.state.report.extraKeys[collisionPrefix] === "collision-second-value");
 
   const veryLongText = "x".repeat(100000);
   let deepNested = { payload: veryLongText };
