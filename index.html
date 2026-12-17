@@ -1032,9 +1032,21 @@ const MAX_STRING_LENGTH = 512;
 const MAX_STRING_DEPTH = 8;
 const MAX_OBJECT_KEYS = 256;
 const MAX_ARRAY_LENGTH = 512;
+function dropLoneSurrogates(text) {
+  let out = "";
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    if (code < 0xD800 || code > 0xDFFF) out += ch;
+  }
+  return out;
+}
+function capReportString(text) {
+  const capped = text.length > MAX_STRING_LENGTH ? text.slice(0, MAX_STRING_LENGTH) : text;
+  return dropLoneSurrogates(capped);
+}
 function capStringLengths(value, depth) {
   if (typeof value === "string") {
-    return value.length > MAX_STRING_LENGTH ? value.slice(0, MAX_STRING_LENGTH) : value;
+    return capReportString(value);
   }
   if (value === null || typeof value !== "object") return value;
   if (depth >= MAX_STRING_DEPTH) return null;
@@ -1053,7 +1065,7 @@ function capStringLengths(value, depth) {
   const keys = Object.keys(value);
   if (keys.length > MAX_OBJECT_KEYS) objectChanged = true;
   keys.slice(0, MAX_OBJECT_KEYS).forEach((key) => {
-    const cappedKey = key.length > MAX_STRING_LENGTH ? key.slice(0, MAX_STRING_LENGTH) : key;
+    const cappedKey = capReportString(key);
     if (cappedKey !== key) objectChanged = true;
     const capped = capStringLengths(value[key], depth + 1);
     if (capped !== value[key]) objectChanged = true;
