@@ -784,6 +784,51 @@ if (loadApi) {
     Object.keys(loadApi.state.report.extraKeys).filter((k) => k === collisionPrefix).length === 1 &&
     loadApi.state.report.extraKeys[collisionPrefix] === "collision-second-value");
 
+  const boundaryValueBase = "a".repeat(511);
+  const boundaryValue = boundaryValueBase + "\uD83D\uDE00" + "xxxx";
+  const boundaryKeyBase = "k".repeat(511);
+  const boundaryKey = boundaryKeyBase + "\uD83D\uDE00" + "xxxx";
+  const leadingMiddleLones = "\uD800ab\uDC00cd";
+  const validEmojiPair = "emoji-\uD83D\uDE00";
+  const exact512Plain = "n".repeat(512);
+  const surrogateReport = JSON.parse(JSON.stringify(sample));
+  surrogateReport.system.computerName = boundaryValue;
+  surrogateReport.system.osName = leadingMiddleLones;
+  surrogateReport.system.manufacturer = validEmojiPair;
+  surrogateReport.system.model = exact512Plain;
+  surrogateReport.extraKeys = { [boundaryKey]: "boundary-key-value" };
+  const surrogatesLoaded = loadApi.parseAndLoad(JSON.stringify(surrogateReport));
+  const cleanedSurrogates = loadApi.state.report;
+  const cleanedBoundaryValue = cleanedSurrogates.system.computerName;
+  const boundaryValueLast = cleanedBoundaryValue.charCodeAt(cleanedBoundaryValue.length - 1);
+  check("parseAndLoad makes a boundary-split string value well-formed",
+    surrogatesLoaded === true &&
+    cleanedBoundaryValue === boundaryValueBase &&
+    cleanedBoundaryValue.length <= 512 &&
+    cleanedBoundaryValue.isWellFormed() &&
+    (boundaryValueLast < 0xD800 || boundaryValueLast > 0xDFFF));
+
+  const boundaryKeys = Object.keys(cleanedSurrogates.extraKeys);
+  const cleanedBoundaryKey = boundaryKeys[0] || "";
+  const boundaryKeyLast = cleanedBoundaryKey.charCodeAt(cleanedBoundaryKey.length - 1);
+  check("parseAndLoad makes a boundary-split object key well-formed",
+    boundaryKeys.length === 1 &&
+    cleanedBoundaryKey === boundaryKeyBase &&
+    cleanedBoundaryKey.length <= 512 &&
+    cleanedBoundaryKey.isWellFormed() &&
+    (boundaryKeyLast < 0xD800 || boundaryKeyLast > 0xDFFF) &&
+    cleanedSurrogates.extraKeys[cleanedBoundaryKey] === "boundary-key-value");
+
+  check("parseAndLoad removes leading and middle lone surrogate units from strings",
+    cleanedSurrogates.system.osName === "abcd" &&
+    cleanedSurrogates.system.osName.isWellFormed());
+
+  check("parseAndLoad preserves valid emoji pairs and exactly 512-unit ordinary strings",
+    cleanedSurrogates.system.manufacturer === validEmojiPair &&
+    cleanedSurrogates.system.manufacturer.isWellFormed() &&
+    cleanedSurrogates.system.model === exact512Plain &&
+    cleanedSurrogates.system.model.length === 512);
+
   const veryLongText = "x".repeat(100000);
   let deepNested = { payload: veryLongText };
   for (let i = 0; i < 12; i++) deepNested = { next: deepNested };
