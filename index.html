@@ -1059,6 +1059,7 @@ function capStringLengths(value, depth) {
   if (typeof value === "string") {
     return capReportString(value);
   }
+  if (typeof value === "number" && !Number.isFinite(value)) return null;
   if (value === null || typeof value !== "object") return value;
   if (depth >= MAX_STRING_DEPTH) return null;
   if (Array.isArray(value)) {

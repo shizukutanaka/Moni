@@ -892,6 +892,28 @@ if (loadApi) {
     JSON.stringify(loadApi.state.report.extraWithinLimit) === JSON.stringify(hugeArrayReport.extraWithinLimit) &&
     JSON.stringify(loadApi.state.report.system.nestedWithinLimit) === JSON.stringify(hugeArrayReport.system.nestedWithinLimit));
 
+  const nonfiniteText = JSON.stringify(sample).slice(0, -1) + ',"extension":{"overflow":1e999,"negOverflow":-1e999,"nested":{"values":[42,1e999]}}}';
+  const nonfiniteLoaded = loadApi.parseAndLoad(nonfiniteText);
+  check("parseAndLoad normalizes non-finite unknown numeric values to null",
+    nonfiniteLoaded === true &&
+    loadApi.state.report.extension.overflow === null &&
+    loadApi.state.report.extension.negOverflow === null &&
+    loadApi.state.report.extension.nested.values[0] === 42 &&
+    loadApi.state.report.extension.nested.values[1] === null);
+  const nanReport = JSON.parse(JSON.stringify(sample));
+  nanReport.extension = { quietNaN: NaN, positive: Infinity, negative: -Infinity };
+  const cleanedNonfiniteObject = loadApi.sanitizeReport(nanReport);
+  check("sanitizeReport normalizes NaN and infinity object values to null",
+    cleanedNonfiniteObject.extension.quietNaN === null &&
+    cleanedNonfiniteObject.extension.positive === null &&
+    cleanedNonfiniteObject.extension.negative === null);
+
+  const nonfiniteBeforeExport = loadApi.state.report;
+  const nonfiniteExported = JSON.stringify(nonfiniteBeforeExport, null, 2);
+  const nonfiniteReloaded = loadApi.parseAndLoad(nonfiniteExported);
+  check("JSON export and reload preserve a report sanitized for non-finite numbers",
+    nonfiniteReloaded === true && JSON.stringify(loadApi.state.report) === JSON.stringify(nonfiniteBeforeExport));
+
   const badNumerics = JSON.parse(JSON.stringify(sample));
   badNumerics.system.uptimeSeconds = -1;
   badNumerics.cpu.cores = "20";
