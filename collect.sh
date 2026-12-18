@@ -761,9 +761,29 @@ fi
 
 report="{\"format\":\"moni-report\",\"version\":1,\"collectedAt\":$(jstr_plain "$collected_at"),\"collector\":\"Moni collect.sh 1.0.0\",\"sampleData\":false,\"system\":$system_json,\"cpu\":$cpu_json,\"memory\":$memory_json,\"gpus\":$gpus_json,\"motherboard\":$motherboard_json,\"storage\":$storage_json,\"network\":$network_json,\"displays\":$displays_json,\"battery\":$battery_json,\"peripherals\":$peripherals_json}"
 
-printf '%s\n' "$report" > "$OUT_PATH"
+TMP_PATH="$(mktemp "$SCRIPT_DIR/.moni-report.json.tmp.XXXXXX" 2>/dev/null)"
+if [ -z "$TMP_PATH" ]; then
+  echo "エラー: レポート用の一時ファイルを作成できませんでした: $SCRIPT_DIR" >&2
+  exit 1
+fi
 
-echo ''
-echo "完了しました: $OUT_PATH"
-echo 'このファイルを Moni の index.html で開くと、デバイス情報を確認できます。'
-echo '情報はこの PC の中だけに保存され、外部へ送信されることはありません。'
+cleanup_report_tmp() {
+  if [ -n "$TMP_PATH" ]; then rm -f "$TMP_PATH" 2>/dev/null; fi
+}
+trap cleanup_report_tmp EXIT
+
+write_ok=0
+trap ':' XFSZ
+if printf '%s\n' "$report" > "$TMP_PATH"; then write_ok=1; fi
+trap - XFSZ
+
+if [ "$write_ok" -eq 1 ] && [ ! -d "$OUT_PATH" ] && mv -f "$TMP_PATH" "$OUT_PATH"; then
+  TMP_PATH=""
+  echo ''
+  echo "完了しました: $OUT_PATH"
+  echo 'このファイルを Moni の index.html で開くと、デバイス情報を確認できます。'
+  echo '情報はこの PC の中だけに保存され、外部へ送信されることはありません。'
+else
+  echo "エラー: レポートを書き込めませんでした: $OUT_PATH" >&2
+  exit 1
+fi
