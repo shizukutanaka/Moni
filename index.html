@@ -1020,6 +1020,17 @@ function sanitizeNumericFields(obj, fields, sanitize) {
   });
   return out;
 }
+function asReportString(v) {
+  if (v === null || v === undefined) return v;
+  return typeof v === "string" ? v : null;
+}
+function sanitizeStringFields(obj, fields) {
+  const out = { ...obj };
+  fields.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(out, key)) out[key] = asReportString(out[key]);
+  });
+  return out;
+}
 const MAX_INPUT_TEXT_LENGTH = 1048576;
 /* File.size is bytes; the text cap counts UTF-16 code units. readAsText
    decodes as UTF-8 (or UTF-16 with a BOM), which spends at most 3 bytes per
@@ -1081,45 +1092,66 @@ function capStringLengths(value, depth) {
   return objectChanged ? out : value;
 }
 function sanitizeReport(rep) {
-  const out = { ...rep };
+  const out = sanitizeStringFields({ ...rep }, ["collectedAt", "collector"]);
   ["system", "cpu", "motherboard"].forEach((key) => { out[key] = asObjectSection(rep[key]); });
   out.system = sanitizeNumericFields(out.system, ["uptimeSeconds"], asNonNegativeReportNumber);
+  out.system = sanitizeStringFields(out.system, ["computerName", "manufacturer", "model", "osName", "osVersion", "osBuild"]);
   out.cpu = sanitizeNumericFields(out.cpu, ["cores", "logicalProcessors", "maxClockMHz"], asNonNegativeReportNumber);
+  out.cpu = sanitizeStringFields(out.cpu, ["name"]);
+  out.motherboard = sanitizeStringFields(out.motherboard, ["manufacturer", "product", "biosVersion", "biosDate"]);
 
   const memory = asObjectSection(rep.memory);
   memory.modules = asCappedObjectArray(memory.modules, ARRAY_COUNT_LIMITS.memoryModules)
-    .map((m) => sanitizeNumericFields(m, ["capacityBytes", "speedMHz"], asNonNegativeReportNumber));
+    .map((m) => sanitizeStringFields(
+      sanitizeNumericFields(m, ["capacityBytes", "speedMHz"], asNonNegativeReportNumber),
+      ["type", "manufacturer", "partNumber"]));
   out.memory = sanitizeNumericFields(memory, ["totalBytes"], asNonNegativeReportNumber);
 
   const storage = asObjectSection(rep.storage);
   storage.physical = asCappedObjectArray(storage.physical, ARRAY_COUNT_LIMITS.storagePhysical).map((d) => {
-    const disk = sanitizeNumericFields(d, ["sizeBytes"], asNonNegativeReportNumber);
+    const disk = sanitizeStringFields(
+      sanitizeNumericFields(d, ["sizeBytes"], asNonNegativeReportNumber),
+      ["model", "mediaType", "busType"]);
     if (isObjectEntry(disk.smart)) {
       disk.smart = sanitizeNumericFields(disk.smart, ["powerOnHours", "powerOnCount", "wearPercent", "sparePercent", "totalWrittenBytes"], asNonNegativeReportNumber);
       disk.smart = sanitizeNumericFields(disk.smart, ["temperatureC"], asReportTemperature);
+      disk.smart = sanitizeStringFields(disk.smart, ["status"]);
     } else if (disk.smart !== null && disk.smart !== undefined) {
       disk.smart = null;
     }
     return disk;
   });
   storage.logical = asCappedObjectArray(storage.logical, ARRAY_COUNT_LIMITS.storageLogical)
-    .map((d) => sanitizeNumericFields(d, ["totalBytes", "freeBytes"], asNonNegativeReportNumber));
+    .map((d) => sanitizeStringFields(
+      sanitizeNumericFields(d, ["totalBytes", "freeBytes"], asNonNegativeReportNumber),
+      ["drive", "label", "fileSystem"]));
   out.storage = storage;
 
   out.gpus = asCappedObjectArray(rep.gpus, ARRAY_COUNT_LIMITS.gpus)
-    .map((g) => sanitizeNumericFields(g, ["vramBytes"], asNonNegativeReportNumber));
+    .map((g) => sanitizeStringFields(
+      sanitizeNumericFields(g, ["vramBytes"], asNonNegativeReportNumber),
+      ["name", "driverVersion"]));
   out.displays = asCappedObjectArray(rep.displays, ARRAY_COUNT_LIMITS.displays)
-    .map((d) => sanitizeNumericFields(d, ["width", "height", "refreshRateHz"], asNonNegativeReportNumber));
-  out.peripherals = asCappedObjectArray(rep.peripherals, ARRAY_COUNT_LIMITS.peripherals);
-  out.network = asCappedObjectArray(rep.network, ARRAY_COUNT_LIMITS.network).map((n) => ({
-    ...sanitizeNumericFields(n, ["linkSpeedMbps"], asNonNegativeReportNumber),
-    ipv4: (Array.isArray(n.ipv4) ? n.ipv4 : []).filter((a) => typeof a === "string").slice(0, ARRAY_COUNT_LIMITS.networkIpv4),
-    ipv6: (Array.isArray(n.ipv6) ? n.ipv6 : []).filter((a) => typeof a === "string").slice(0, ARRAY_COUNT_LIMITS.networkIpv6)
-  }));
+    .map((d) => sanitizeStringFields(
+      sanitizeNumericFields(d, ["width", "height", "refreshRateHz"], asNonNegativeReportNumber),
+      ["name"]));
+  out.peripherals = asCappedObjectArray(rep.peripherals, ARRAY_COUNT_LIMITS.peripherals)
+    .map((peripheral) => sanitizeStringFields(peripheral, ["name", "description"]));
+  out.network = asCappedObjectArray(rep.network, ARRAY_COUNT_LIMITS.network).map((n) => {
+    const clean = sanitizeStringFields(
+      sanitizeNumericFields(n, ["linkSpeedMbps"], asNonNegativeReportNumber),
+      ["name", "description", "status", "macAddress"]);
+    return {
+      ...clean,
+      ipv4: (Array.isArray(n.ipv4) ? n.ipv4 : []).filter((a) => typeof a === "string").slice(0, ARRAY_COUNT_LIMITS.networkIpv4),
+      ipv6: (Array.isArray(n.ipv6) ? n.ipv6 : []).filter((a) => typeof a === "string").slice(0, ARRAY_COUNT_LIMITS.networkIpv6)
+    };
+  });
   out.battery = isObjectEntry(rep.battery) ? { ...rep.battery } : null;
   if (out.battery) {
     out.battery = sanitizeNumericFields(out.battery, ["designCapacityMWh", "fullChargeCapacityMWh"], asNonNegativeReportNumber);
     out.battery = sanitizeNumericFields(out.battery, ["chargePercent"], asReportPercent);
+    out.battery = sanitizeStringFields(out.battery, ["status"]);
   }
   return capStringLengths(out, 0);
 }

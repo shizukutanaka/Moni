@@ -940,6 +940,52 @@ if (loadApi) {
     loadApi.state.report.battery.designCapacityMWh === 69800 &&
     loadApi.state.report.battery.fullChargeCapacityMWh === 66400);
 
+  const badStrings = JSON.parse(JSON.stringify(sample));
+  badStrings.collectedAt = { unexpected: "object" };
+  badStrings.collector = ["not", "a", "string"];
+  badStrings.system.computerName = { unexpected: "object" };
+  badStrings.system.osName = false;
+  badStrings.cpu.name = ["not", "a", "string"];
+  badStrings.memory.modules[0].type = 42;
+  badStrings.memory.modules[0].partNumber = { unexpected: "object" };
+  badStrings.gpus[0].name = { unexpected: "object" };
+  badStrings.gpus[0].driverVersion = false;
+  badStrings.motherboard.biosVersion = 12345;
+  badStrings.storage.physical[0].model = ["not", "a", "string"];
+  badStrings.storage.physical[0].busType = 42;
+  badStrings.storage.physical[0].smart.status = false;
+  badStrings.storage.logical[0].drive = { unexpected: "object" };
+  badStrings.storage.logical[0].fileSystem = 42;
+  badStrings.network[0].name = ["not", "a", "string"];
+  badStrings.network[0].status = false;
+  badStrings.network[0].macAddress = { unexpected: "object" };
+  badStrings.displays[0].name = 42;
+  badStrings.battery = { chargePercent: 80, status: { unexpected: "object" }, designCapacityMWh: 50000, fullChargeCapacityMWh: 46000 };
+  badStrings.peripherals[0].name = { unexpected: "object" };
+  badStrings.peripherals[0].description = ["not", "a", "string"];
+  const wrongTypeStringsNulled = (r) =>
+    r.collectedAt === null && r.collector === null &&
+    r.system.computerName === null && r.system.osName === null &&
+    r.cpu.name === null &&
+    r.memory.modules[0].type === null && r.memory.modules[0].partNumber === null &&
+    r.gpus[0].name === null && r.gpus[0].driverVersion === null &&
+    r.motherboard.biosVersion === null &&
+    r.storage.physical[0].model === null && r.storage.physical[0].busType === null &&
+    r.storage.physical[0].smart.status === null &&
+    r.storage.logical[0].drive === null && r.storage.logical[0].fileSystem === null &&
+    r.network[0].name === null && r.network[0].status === null && r.network[0].macAddress === null &&
+    r.displays[0].name === null &&
+    r.battery.status === null &&
+    r.peripherals[0].name === null && r.peripherals[0].description === null;
+
+  const cleanedBadStrings = loadApi.sanitizeReport(badStrings);
+  check("sanitizeReport nulls wrong-type string fields instead of coercing them",
+    wrongTypeStringsNulled(cleanedBadStrings));
+
+  const badStringsLoaded = loadApi.parseAndLoad(JSON.stringify(badStrings));
+  check("parseAndLoad applies string field validation",
+    badStringsLoaded === true && wrongTypeStringsNulled(loadApi.state.report));
+
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
