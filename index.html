@@ -1096,6 +1096,7 @@ function capStringLengths(value, depth) {
 }
 function sanitizeReport(rep) {
   const out = sanitizeStringFields({ ...rep }, ["collectedAt", "collector"]);
+  out.sampleData = typeof rep.sampleData === "boolean" ? rep.sampleData : false;
   ["system", "cpu", "motherboard"].forEach((key) => { out[key] = asObjectSection(rep[key]); });
   out.system = sanitizeNumericFields(out.system, ["uptimeSeconds"], asNonNegativeReportNumber);
   out.system = sanitizeStringFields(out.system, ["computerName", "manufacturer", "model", "osName", "osVersion", "osBuild"]);

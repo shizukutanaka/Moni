@@ -621,6 +621,25 @@ if (loadApi) {
   check("parseAndLoad rejects an array top level without changing state",
     arrayResult === false && loadApi.state.report === acceptedReport && loadApi.banner.textContent === "errParse");
 
+  const nonBooleanSampleValues = ["false", "true", 1, 0, null, {}, []];
+  check("parseAndLoad treats non-boolean sampleData values as not sample data",
+    nonBooleanSampleValues.every((value) => {
+      const typed = JSON.parse(JSON.stringify(sample));
+      typed.sampleData = value;
+      return loadApi.parseAndLoad(JSON.stringify(typed)) === true &&
+        loadApi.state.report.sampleData === false &&
+        typeof loadApi.state.report.sampleData === "boolean";
+    }));
+
+  check("parseAndLoad preserves boolean sampleData values",
+    [true, false].every((value) => {
+      const typed = JSON.parse(JSON.stringify(sample));
+      typed.sampleData = value;
+      return loadApi.parseAndLoad(JSON.stringify(typed)) === true &&
+        loadApi.state.report.sampleData === value &&
+        typeof loadApi.state.report.sampleData === "boolean";
+    }));
+
   /* A "__proto__" key in the file must stay an ordinary data property:
      if capStringLengths rebuilt the object with a plain assignment, the
      key would vanish and the rebuilt object would inherit the file's
@@ -636,7 +655,7 @@ if (loadApi) {
   check("parseAndLoad keeps a top-level __proto__ key from becoming the report's prototype",
     protoTopResult === true &&
     Object.prototype.hasOwnProperty.call(protoTopReport, "__proto__") &&
-    protoTopReport.sampleData === undefined && protoTopReport.collectedAt === undefined &&
+    protoTopReport.sampleData === false && protoTopReport.collectedAt === undefined &&
     protoTopReport.collector === undefined && ({}).sampleData === undefined);
   check("the preserved __proto__ key round-trips as data in the JSON export",
     JSON.stringify(protoTopReport).includes('"FAKE-DATE"'));
