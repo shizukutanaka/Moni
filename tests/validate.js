@@ -19,7 +19,7 @@
  *     or system-changing commands and passes bash -n. The macOS sample
  *     and, on macOS, a live report from a temp dir conform to the schema.
  */
-const { execFileSync } = require("child_process");
+const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -243,6 +243,9 @@ const forbidden = ["Invoke-WebRequest", "Invoke-RestMethod", "Start-BitsTransfer
 const foundForbidden = forbidden.filter((f) => ps1.includes(f));
 check("collect.ps1 contains no network-sending commands", foundForbidden.length === 0, "found: " + foundForbidden.join(", "));
 check("collect.ps1 writes moni-report.json", ps1.includes("moni-report.json"));
+check("collect.ps1 writes through a same-directory temporary file before replacement",
+  ps1.includes("WriteAllText($TempPath") && ps1.includes("[System.IO.File]::Replace") &&
+  ps1.includes("[System.IO.File]::Move"));
 const opens = (ps1.match(/\{/g) || []).length, closes = (ps1.match(/\}/g) || []).length;
 check("collect.ps1 braces balance", opens === closes, opens + " vs " + closes);
 const po = (ps1.match(/\(/g) || []).length, pc = (ps1.match(/\)/g) || []).length;
@@ -287,6 +290,9 @@ if (fs.existsSync(shPath)) {
   const foundWrite = forbiddenWrite.filter((f) => sh.includes(f));
   check("collect.sh contains no system-changing commands", foundWrite.length === 0, "found: " + foundWrite.join(", "));
   check("collect.sh writes moni-report.json", sh.includes("moni-report.json"));
+  check("collect.sh writes through a same-directory temporary file before rename",
+    sh.includes('mktemp "$SCRIPT_DIR/.moni-report.json.tmp.XXXXXX"') &&
+    sh.includes('mv -f "$TMP_PATH" "$OUT_PATH"'));
   validateBashScript(shPath);
 
   if (process.platform === "linux") validateLiveCollector(shPath, runBashCollector);
@@ -410,6 +416,33 @@ if (fs.existsSync(shPath)) {
       fs.rmSync(fx, { recursive: true, force: true });
     } catch (e) {
       check(failedFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+
+    const atomicFxName = "collect.sh keeps the previous report when output writing is truncated (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-atomic-fixture-"));
+      const scriptDir = path.join(fx, "Moni (atomic fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      const reportPath = path.join(scriptDir, "moni-report.json");
+      const previous = '{"format":"moni-report","version":1,"preexisting":true}\n';
+      fs.writeFileSync(reportPath, previous);
+      const result = spawnSync(bash,
+        ["-c", "ulimit -f 1; bash \"$1\"", "moni-atomic-fixture", script],
+        { encoding: "utf8", timeout: 60000 });
+      const after = fs.existsSync(reportPath) ? fs.readFileSync(reportPath, "utf8") : null;
+      const tempsLeft = fs.readdirSync(scriptDir).filter((name) => name.startsWith(".moni-report.json.tmp."));
+      const reportsFailure = result.stderr.includes("レポートを書き込めませんでした");
+      check(atomicFxName,
+        result.status === 1 && result.signal === null && after === previous &&
+        tempsLeft.length === 0 && reportsFailure,
+        "status: " + result.status + ", signal: " + result.signal +
+        ", preserved: " + (after === previous) + ", temp files: " + tempsLeft.length +
+        ", error message: " + reportsFailure);
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(atomicFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
     }
   }
 }
@@ -1148,6 +1181,9 @@ if (fs.existsSync(macPath)) {
   const foundMacWrite = forbiddenMacWrite.filter((f) => mac.includes(f));
   check("collect-mac.sh contains no system-changing commands", foundMacWrite.length === 0, "found: " + foundMacWrite.join(", "));
   check("collect-mac.sh writes moni-report.json", mac.includes("moni-report.json"));
+  check("collect-mac.sh writes through a same-directory temporary file before rename",
+    mac.includes('mktemp "$SCRIPT_DIR/.moni-report.json.tmp.XXXXXX"') &&
+    mac.includes('mv -f "$TMP_PATH" "$OUT_PATH"'));
   validateBashScript(macPath);
 
   const macSamplePath = path.join(root, "tests", "sample-report-mac.json");
