@@ -989,6 +989,9 @@ if (loadApi) {
   const renderStart = html.indexOf("const isNil =");
   const renderEnd = renderStart >= 0 ? html.indexOf("\nfunction diffReports", renderStart) : -1;
   const renderSrc = renderStart >= 0 && renderEnd > renderStart ? html.slice(renderStart, renderEnd) : "";
+  const diffFnStart = html.indexOf("function diffReports");
+  const diffFnEnd = diffFnStart >= 0 ? html.indexOf("\nconst CAT_ORDER", diffFnStart) : -1;
+  const diffFnSrc = diffFnStart >= 0 && diffFnEnd > diffFnStart ? html.slice(diffFnStart, diffFnEnd) : "";
   const maskFnStart = html.indexOf("function maskReport");
   const maskFnEnd = maskFnStart >= 0 ? html.indexOf("\nfunction renderReport", maskFnStart) : -1;
   const maskFnSrc = maskFnStart >= 0 && maskFnEnd > maskFnStart ? html.slice(maskFnStart, maskFnEnd) : "";
@@ -998,8 +1001,9 @@ if (loadApi) {
       "use strict";
       const t = (key) => key;
       ${renderSrc}
+      ${diffFnSrc}
       ${maskFnSrc}
-      return { buildSections, flattenReport, maskReport };
+      return { buildSections, flattenReport, diffReports, maskReport };
     `)();
   } catch (e) {
     renderApiError = String(e && e.message || e);
@@ -1017,6 +1021,45 @@ if (loadApi) {
       renderError = String(e && e.message || e);
     }
     check("rendering paths do not throw for a sanitized corrupt report", renderError === "", renderError);
+
+    const reportWithMemoryModule = (module) => {
+      const r = JSON.parse(JSON.stringify(sample));
+      r.memory.modules = [module];
+      return r;
+    };
+    const collisionBefore = reportWithMemoryModule({
+      partNumber: "x", capacityBytes: 1, type: "", manufacturer: "y|z", speedMHz: null
+    });
+    const collisionAfter = reportWithMemoryModule({
+      partNumber: "x|1", capacityBytes: null, type: "y", manufacturer: "z", speedMHz: null
+    });
+    const collisionDiff = renderApi.diffReports(collisionBefore, collisionAfter);
+    const collisionMemoryChanges = collisionDiff.changes.filter((c) => c.key.startsWith("memory.module|"));
+    check("memory module diff identities do not collide across delimiter-bearing values",
+      collisionMemoryChanges.length === 2 &&
+      collisionMemoryChanges.some((c) => c.type === "removed" && c.before === "diffPresent") &&
+      collisionMemoryChanges.some((c) => c.type === "added" && c.after === "diffPresent") &&
+      collisionMemoryChanges.every((c) => c.type !== "changed"),
+      JSON.stringify(collisionMemoryChanges.map((c) => c.type + ":" + c.key)));
+
+    const sameModuleDiff = renderApi.diffReports(collisionBefore, collisionBefore);
+    check("identical memory modules still compare as unchanged",
+      sameModuleDiff.changes.length === 0 &&
+      sameModuleDiff.unchanged.some((c) => c.key.startsWith("memory.module|") && c.value === "diffPresent"),
+      "changes=" + sameModuleDiff.changes.length);
+
+    const spacedModuleBefore = reportWithMemoryModule({
+      partNumber: "PN 123", capacityBytes: 1, type: "DDR5", manufacturer: "Memory Maker", speedMHz: 4800
+    });
+    const spacedModuleAfter = JSON.parse(JSON.stringify(sample));
+    spacedModuleAfter.memory.modules = [];
+    const moduleRemovalDiff = renderApi.diffReports(spacedModuleBefore, spacedModuleAfter);
+    const moduleRemovalChanges = moduleRemovalDiff.changes.filter((c) => c.key.startsWith("memory.module|"));
+    check("removed memory modules collapse to one presence entry with encoded identities",
+      moduleRemovalChanges.length === 1 &&
+      moduleRemovalChanges[0].type === "removed" &&
+      moduleRemovalChanges[0].before === "diffPresent",
+      JSON.stringify(moduleRemovalChanges.map((c) => c.type + ":" + c.key)));
 
     const inconsistentNumbers = JSON.parse(JSON.stringify(sample));
     inconsistentNumbers.storage.logical[0].totalBytes = 1000;

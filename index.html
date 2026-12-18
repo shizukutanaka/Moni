@@ -755,7 +755,7 @@ function flattenReport(rep) {
   const mem = rep.memory || {};
   push("memory.totalBytes", "catMemory", t("fMemTotal"), fmtBytes(mem.totalBytes));
   (mem.modules || []).forEach((m) => {
-    const id = keyed("memory.module|" + [m.partNumber || "", m.capacityBytes || "", m.type || "", m.manufacturer || ""].join("|"));
+    const id = keyed("memory.module|" + JSON.stringify([m.partNumber, m.capacityBytes, m.type, m.manufacturer]));
     const g = grp(t("fMemModule"), m.partNumber);
     push(id, "catMemory", g, t("diffPresent"));
     push(id + ".capacityBytes", "catMemory", g + " / " + t("fCapacity"), fmtBytes(m.capacityBytes));
@@ -858,10 +858,12 @@ function diffReports(before, after) {
   });
   /* A device that was added or removed as a whole collapses into its
      single presence entry; listing every field of it would be noise. */
-  const isPresence = (k) => /\|\S+#\d+$/.test(k);
+  const isPresence = (k) => /#\d+$/.test(k);
   const deviceOf = (k) => {
-    const m = k.match(/^(.+?#\d+)\./);
-    return m ? m[1] : null;
+    const dot = k.lastIndexOf(".");
+    if (dot < 0) return null;
+    const dev = k.slice(0, dot);
+    return isPresence(dev) ? dev : null;
   };
   const collapsed = changes.filter((c) => {
     if (c.type !== "added" && c.type !== "removed") return true;
