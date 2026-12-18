@@ -559,12 +559,7 @@ cleanup_report_tmp() {
 }
 trap cleanup_report_tmp EXIT
 
-write_ok=0
-trap ':' XFSZ
-if printf '%s\n' "$report" > "$TMP_PATH"; then write_ok=1; fi
-trap - XFSZ
-
-if [ "$write_ok" -eq 1 ] && [ ! -d "$OUT_PATH" ] && mv -f "$TMP_PATH" "$OUT_PATH"; then
+if (printf '%s\n' "$report" > "$TMP_PATH") && [ ! -d "$OUT_PATH" ] && mv -f "$TMP_PATH" "$OUT_PATH"; then
   TMP_PATH=""
   echo ''
   echo "完了しました: $OUT_PATH"
