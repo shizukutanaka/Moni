@@ -109,7 +109,7 @@ Moni の全機能・到達方法・識別子・上限を、現行コード（`in
 
 ## 4. 確かめ方
 
-- **検証テスト全走**: `npm test`（= `node tests/validate.js`）。現行は **111 件全合格**（2026-12-19 実測）。内訳はサンプルとスキーマの適合、`SAMPLE_REPORT` と `sample-report.json` の一致、収集スクリプト3種のスキーマキー網羅と読み取り専用であること（ネットワーク送信・変更コマンドの不在）、I18N の対称性、比較とマスクの検証、デスクトップ版のサイズ検査の整合など。
+- **検証テスト全走**: `npm test`（= `node tests/validate.js`）。現行は **115 件全合格**（2026-12-19 実測）。内訳はサンプルとスキーマの適合、`SAMPLE_REPORT` と `sample-report.json` の一致、収集スクリプト3種のスキーマキー網羅と読み取り専用であること（ネットワーク送信・変更コマンドの不在）、I18N の対称性、比較とマスクの検証、デスクトップ版のサイズ検査の整合など。
 - **デスクトップ版の起動確認**: `npm run test:desktop`（正常・不正なレポートで起動確認）。
 - **実 UI 検証**: `npm run test:ui`（Electron + Xvfb で `tests/ui-test` を実行。比較・マスクを含む）。
 - **数字の数え直し**: 上限は `index.html` 内の定数定義（`MAX_INPUT_TEXT_LENGTH`、`ARRAY_COUNT_LIMITS` 等）を grep する。カテゴリ数は `CAT_ORDER` の要素数。収集側の形式は各スクリプト末尾のレポート組み立て行（`format`／`version`／`collector`）を見る。
