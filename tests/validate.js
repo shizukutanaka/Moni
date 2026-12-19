@@ -527,6 +527,91 @@ if (biosmanApi) {
     JSON.stringify(multilineOut));
 }
 
+
+/* 8a. language preference persistence: save failures must be visible */
+const showErrorStart = html.indexOf("function showError");
+const showErrorEnd = showErrorStart >= 0 ? html.indexOf("\nfunction fileTooLarge", showErrorStart) : -1;
+const showErrorSrc = showErrorStart >= 0 && showErrorEnd > showErrorStart ? html.slice(showErrorStart, showErrorEnd) : "";
+const langPathStart = html.indexOf("/* ---------- language ---------- */");
+const langPathEnd = langPathStart >= 0 ? html.indexOf("/* ---------- wiring ---------- */", langPathStart) : -1;
+const langPathSrc = langPathStart >= 0 && langPathEnd > langPathStart ? html.slice(langPathStart, langPathEnd) : "";
+check("index.html implements a surfaced language-save failure path",
+  langPathSrc.includes("function saveLangPreference") &&
+  langPathSrc.includes("saveLangPreference(state.lang)") &&
+  langPathSrc.includes('showError(t("errLangSave"))'));
+let langApi = null, langApiError = "";
+if (showErrorSrc && langPathSrc) {
+  try {
+    langApi = new Function(`
+      "use strict";
+      const I18N = {
+        ja: { errLangSave: "JA_LANG_SAVE_ERROR" },
+        en: { errLangSave: "EN_LANG_SAVE_ERROR" }
+      };
+      const state = { lang: "ja", report: null };
+      const elements = {
+        errBanner: { textContent: "", style: { display: "none" } },
+        searchInput: { placeholder: "" },
+        langSel: { value: "" }
+      };
+      const document = {
+        documentElement: { lang: "" },
+        querySelectorAll: () => []
+      };
+      const $ = (id) => elements[id];
+      const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+      const storageData = new Map();
+      let storageFails = false;
+      const localStorage = {
+        setItem: (key, value) => {
+          if (storageFails) throw new Error("injected storage failure");
+          storageData.set(key, String(value));
+        },
+        getItem: (key) => storageData.has(key) ? storageData.get(key) : null
+      };
+      function renderReport() {}
+      ${showErrorSrc}
+      ${langPathSrc}
+      return {
+        setLang, state, elements, document, storageData,
+        setStorageFailure: (value) => { storageFails = !!value; }
+      };
+    `)();
+  } catch (e) {
+    langApiError = String(e && e.message || e);
+  }
+}
+check("viewer language-save path evaluates in isolation", !!langApi, langApiError);
+if (langApi) {
+  langApi.setLang("en");
+  check("language preference saves normally without an error (positive control)",
+    langApi.storageData.get("moni-lang") === "en" &&
+    langApi.document.documentElement.lang === "en" &&
+    langApi.elements.langSel.value === "en" &&
+    langApi.elements.errBanner.textContent === "" &&
+    langApi.elements.errBanner.style.display === "none");
+
+  langApi.setLang("ja");
+  langApi.setStorageFailure(true);
+  let langSaveThrew = false;
+  try { langApi.setLang("en"); } catch (e) { langSaveThrew = true; }
+  check("language save failure is surfaced while the session language still changes",
+    langSaveThrew === false &&
+    langApi.storageData.get("moni-lang") === "ja" &&
+    langApi.document.documentElement.lang === "en" &&
+    langApi.elements.langSel.value === "en" &&
+    langApi.elements.errBanner.textContent === "EN_LANG_SAVE_ERROR" &&
+    langApi.elements.errBanner.style.display === "block");
+
+  langApi.setStorageFailure(false);
+  langApi.setLang("ja");
+  check("successful language save clears a previous language-save error",
+    langApi.storageData.get("moni-lang") === "ja" &&
+    langApi.document.documentElement.lang === "ja" &&
+    langApi.elements.errBanner.textContent === "" &&
+    langApi.elements.errBanner.style.display === "none");
+}
+
 /* 8b. viewer load hardening: reject non-reports and sanitize malformed entries */
 const loadPathStart = html.indexOf("function isObjectEntry");
 const loadPathEnd = loadPathStart >= 0 ? html.indexOf("\nfunction loadSample", loadPathStart) : -1;

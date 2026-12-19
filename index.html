@@ -265,6 +265,7 @@ const I18N = {
     errVersion: "対応していないバージョンの moni-report です（version が 1 ではありません）。",
     errTooLarge: "ファイルが大きすぎます。moni-report の JSON ファイルかどうかを確認してください。",
     errRead: "ファイルの読み取りに失敗しました。ファイルが開ける状態か確認してください。",
+    errLangSave: "言語の設定をこの端末に保存できませんでした。表示は切り替わりましたが、再起動すると元に戻る場合があります。",
     na: "取得不可",
     catSystem: "システム概要",
     catCpu: "CPU",
@@ -396,6 +397,7 @@ const I18N = {
     errVersion: "Unsupported moni-report version (version is not 1).",
     errTooLarge: "The file is too large. Please check that it is a moni-report JSON file.",
     errRead: "The file could not be read. Please check that the file can be opened.",
+    errLangSave: "The language setting could not be saved on this device. The display changed, but it may revert after restart.",
     na: "Unavailable",
     catSystem: "System",
     catCpu: "CPU",
@@ -1269,9 +1271,22 @@ function applyLang() {
   $("langSel").value = state.lang;
   if (state.report) renderReport();
 }
+function saveLangPreference(lang) {
+  try {
+    localStorage.setItem("moni-lang", lang);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 function setLang(lang) {
   state.lang = I18N[lang] ? lang : "en";
-  try { localStorage.setItem("moni-lang", state.lang); } catch (e) {}
+  if (saveLangPreference(state.lang)) {
+    const b = $("errBanner");
+    if (b.textContent === I18N.ja.errLangSave || b.textContent === I18N.en.errLangSave) showError("");
+  } else {
+    showError(t("errLangSave"));
+  }
   applyLang();
 }
 

@@ -230,7 +230,40 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('btnShareCancel').click(); 'ok'`);
     await sleep(100);
 
-    check("T33 no page errors", pageErrors.length === 0, pageErrors.join(" ; "));
+    const langFail = await js(`(() => {
+      localStorage.setItem('moni-lang', 'ja');
+      window.Moni.setLang('ja');
+      const original = Storage.prototype.setItem;
+      let threw = false;
+      Storage.prototype.setItem = function () { throw new DOMException('injected storage failure', 'SecurityError'); };
+      try { window.Moni.setLang('en'); } catch (e) { threw = true; }
+      finally { Storage.prototype.setItem = original; }
+      return {
+        threw,
+        stored: localStorage.getItem('moni-lang'),
+        docLang: document.documentElement.lang,
+        errText: document.getElementById('errBanner').textContent,
+        errShown: document.getElementById('errBanner').style.display !== 'none'
+      };
+    })()`);
+    check("T33 language save failure is visible without breaking the session switch",
+      langFail.threw === false && langFail.stored === "ja" && langFail.docLang === "en" &&
+      langFail.errShown === true && langFail.errText.includes("could not be saved"),
+      JSON.stringify(langFail));
+    const langOk = await js(`(() => {
+      window.Moni.setLang('en');
+      return {
+        stored: localStorage.getItem('moni-lang'),
+        docLang: document.documentElement.lang,
+        errText: document.getElementById('errBanner').textContent,
+        errShown: document.getElementById('errBanner').style.display !== 'none'
+      };
+    })()`);
+    check("T34 normal language save persists and clears the save error",
+      langOk.stored === "en" && langOk.docLang === "en" && langOk.errText === "" && langOk.errShown === false,
+      JSON.stringify(langOk));
+
+    check("T35 no page errors", pageErrors.length === 0, pageErrors.join(" ; "));
 
     const failed = results.filter((r) => !r.pass).length;
     console.log(failed === 0 ? "UI TEST: ALL PASSED (" + results.length + ")" : "UI TEST: " + failed + " FAILED");
