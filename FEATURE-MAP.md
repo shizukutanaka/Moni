@@ -101,7 +101,7 @@ Moni の全機能・到達方法・識別子・上限を、現行コード（`in
 | オブジェクトのキー数上限 | 256 | `MAX_OBJECT_KEYS` |
 | 配列の長さ上限（汎用） | 512 | `MAX_ARRAY_LENGTH` |
 | 配列の件数上限（カテゴリ別） | メモリモジュール 128／物理ディスク 256／論理ドライブ 256／GPU 64／ディスプレイ 64／ネットワーク 128／周辺デバイス 512／IPv4 64／IPv6 64 | `ARRAY_COUNT_LIMITS`（`sanitizeReport()` が適用） |
-| 数値の受理範囲 | 有限数かつ 0 以上・`Number.MAX_SAFE_INTEGER` 以下（温度だけ負値も可、充電率は 0〜100） | `asRangedReportNumber()` 系。範囲外・非数値は null（＝「取得不可」表示）になり、黙って別の値に化けない |
+| 数値の受理範囲 | 有限数かつ 0 以上・`Number.MAX_SAFE_INTEGER` 以下（温度だけ負値も可、充電率と SMART spare は 0〜100、SMART wear は 0〜255） | `asRangedReportNumber()` 系。範囲外・非数値は null（＝「取得不可」表示）になり、黙って別の値に化けない |
 | カテゴリ数 | 10 | `CAT_ORDER`（比較パネルの並びも同じ） |
 | 対応言語 | 日本語・英語の2言語 | `I18N` の `ja`／`en`。初期言語は保存値 → ブラウザ言語の順 |
 | デスクトップ版ウィンドウ | 既定 1200×900、最小 720×480 | `app/main.js` の `createWindow()` |
@@ -109,7 +109,7 @@ Moni の全機能・到達方法・識別子・上限を、現行コード（`in
 
 ## 4. 確かめ方
 
-- **検証テスト全走**: `npm test`（= `node tests/validate.js`）。現行は **128 件全合格**（2026-12-20 実測）。内訳はサンプルとスキーマの適合、`SAMPLE_REPORT` と `sample-report.json` の一致、収集スクリプト3種のスキーマキー網羅と読み取り専用であること（ネットワーク送信・変更コマンドの不在）、I18N の対称性、比較とマスクの検証、デスクトップ版のサイズ検査の整合など。
+- **検証テスト全走**: `npm test`（= `node tests/validate.js`）。現行は **141 件全合格**（2026-12-20 実測）。内訳はサンプルとスキーマの適合、`SAMPLE_REPORT` と `sample-report.json` の一致、収集スクリプト3種のスキーマキー網羅と読み取り専用であること（ネットワーク送信・変更コマンドの不在）、I18N の対称性、比較とマスクの検証、デスクトップ版のサイズ検査の整合など。
 - **デスクトップ版の起動確認**: `npm run test:desktop`（正常・不正なレポートで起動確認）。
 - **実 UI 検証**: `npm run test:ui`（Electron + Xvfb で `tests/ui-test` を実行。比較・マスクを含む）。
 - **数字の数え直し**: 上限は `index.html` 内の定数定義（`MAX_INPUT_TEXT_LENGTH`、`ARRAY_COUNT_LIMITS` 等）を grep する。カテゴリ数は `CAT_ORDER` の要素数。収集側の形式は各スクリプト末尾のレポート組み立て行（`format`／`version`／`collector`）を見る。

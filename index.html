@@ -708,7 +708,7 @@ function buildSections(rep) {
   S.push({ icon: "🔋", title: t("catBattery"), groups: battGroups });
 
   const periRows = (rep.peripherals && rep.peripherals.length)
-    ? rep.peripherals.map((p) => ({ label: p.name || "", display: p.description || "", na: false, search: ((p.name || "") + " " + (p.description || "")).toLowerCase(), plain: true }))
+    ? rep.peripherals.map((p) => row(isNil(p.name) ? t("na") : p.name, p.description))
     : [row(t("catPeripherals"), null)];
   S.push({ icon: "🔗", title: t("catPeripherals"), groups: [{ rows: periRows }] });
 
@@ -729,8 +729,14 @@ function buildSections(rep) {
    also shown in the UI. */
 function flattenReport(rep) {
   const items = [];
+  const add = (key, catKey, label, value, compareValue) => {
+    items.push({ key, catKey, label, value: isNil(value) ? null : String(value), compareValue });
+  };
   const push = (key, catKey, label, value) => {
-    items.push({ key, catKey, label, value: isNil(value) ? null : String(value) });
+    add(key, catKey, label, value, isNil(value) ? null : String(value));
+  };
+  const pushExact = (key, catKey, label, value, raw) => {
+    add(key, catKey, label, value, isNil(raw) ? null : String(raw));
   };
   const occ = {};
   const keyed = (base) => {
@@ -752,15 +758,15 @@ function flattenReport(rep) {
   push("cpu.name", "catCpu", t("fCpuName"), cpu.name);
   push("cpu.cores", "catCpu", t("fCores"), cpu.cores);
   push("cpu.logicalProcessors", "catCpu", t("fThreads"), cpu.logicalProcessors);
-  push("cpu.maxClockMHz", "catCpu", t("fMaxClock"), fmtMHz(cpu.maxClockMHz));
+  pushExact("cpu.maxClockMHz", "catCpu", t("fMaxClock"), fmtMHz(cpu.maxClockMHz), cpu.maxClockMHz);
 
   const mem = rep.memory || {};
-  push("memory.totalBytes", "catMemory", t("fMemTotal"), fmtBytes(mem.totalBytes));
+  pushExact("memory.totalBytes", "catMemory", t("fMemTotal"), fmtBytes(mem.totalBytes), mem.totalBytes);
   (mem.modules || []).forEach((m) => {
     const id = keyed("memory.module|" + JSON.stringify([m.partNumber, m.capacityBytes, m.type, m.manufacturer]));
     const g = grp(t("fMemModule"), m.partNumber);
     push(id, "catMemory", g, t("diffPresent"));
-    push(id + ".capacityBytes", "catMemory", g + " / " + t("fCapacity"), fmtBytes(m.capacityBytes));
+    pushExact(id + ".capacityBytes", "catMemory", g + " / " + t("fCapacity"), fmtBytes(m.capacityBytes), m.capacityBytes);
     push(id + ".type", "catMemory", g + " / " + t("fMemType"), m.type);
     push(id + ".speedMHz", "catMemory", g + " / " + t("fSpeed"), isNil(m.speedMHz) ? null : m.speedMHz + " MHz");
     push(id + ".manufacturer", "catMemory", g + " / " + t("fManufacturer"), m.manufacturer);
@@ -771,7 +777,7 @@ function flattenReport(rep) {
     const id = keyed("gpu|" + (g0.name || ""));
     const g = grp("GPU", g0.name);
     push(id, "catGpu", g, t("diffPresent"));
-    push(id + ".vramBytes", "catGpu", g + " / " + t("fVram"), fmtBytes(g0.vramBytes));
+    pushExact(id + ".vramBytes", "catGpu", g + " / " + t("fVram"), fmtBytes(g0.vramBytes), g0.vramBytes);
     push(id + ".driverVersion", "catGpu", g + " / " + t("fDriver"), g0.driverVersion);
   });
 
@@ -786,7 +792,7 @@ function flattenReport(rep) {
     const id = keyed("storage.physical|" + (d.model || ""));
     const g = grp(t("fPhysicalDisks"), d.model);
     push(id, "catStorage", g, t("diffPresent"));
-    push(id + ".sizeBytes", "catStorage", g + " / " + t("fSize"), fmtBytes(d.sizeBytes));
+    pushExact(id + ".sizeBytes", "catStorage", g + " / " + t("fSize"), fmtBytes(d.sizeBytes), d.sizeBytes);
     push(id + ".mediaType", "catStorage", g + " / " + t("fMediaType"), d.mediaType);
     push(id + ".busType", "catStorage", g + " / " + t("fBusType"), d.busType);
     push(id + ".smartStatus", "catStorage", g + " / " + t("fSmartStatus"), fmtSmartStatus((d.smart || {}).status));
@@ -797,7 +803,7 @@ function flattenReport(rep) {
     push(id, "catStorage", g, t("diffPresent"));
     push(id + ".label", "catStorage", g + " / " + t("fLabel"), d.label);
     push(id + ".fileSystem", "catStorage", g + " / " + t("fFileSystem"), d.fileSystem);
-    push(id + ".totalBytes", "catStorage", g + " / " + t("fSize"), fmtBytes(d.totalBytes));
+    pushExact(id + ".totalBytes", "catStorage", g + " / " + t("fSize"), fmtBytes(d.totalBytes), d.totalBytes);
   });
 
   (rep.network || []).forEach((n) => {
@@ -820,10 +826,10 @@ function flattenReport(rep) {
   });
 
   if (rep.battery === null || rep.battery === undefined) {
-    push("battery.presence", "catBattery", t("catBattery"), t("noBattery"));
+    pushExact("battery.presence", "catBattery", t("catBattery"), t("noBattery"), "absent");
   } else {
     const b = rep.battery;
-    push("battery.presence", "catBattery", t("catBattery"), t("diffPresent"));
+    pushExact("battery.presence", "catBattery", t("catBattery"), t("diffPresent"), "present");
     push("battery.designCapacityMWh", "catBattery", t("fDesignCap"), isNil(b.designCapacityMWh) ? null : b.designCapacityMWh + " mWh");
     push("battery.fullChargeCapacityMWh", "catBattery", t("fFullCap"), isNil(b.fullChargeCapacityMWh) ? null : b.fullChargeCapacityMWh + " mWh");
   }
@@ -850,8 +856,15 @@ function diffReports(before, after) {
       return;
     }
     seenA.add(eb.key);
-    if (eb.value === ea.value) unchanged.push({ key: eb.key, catKey: eb.catKey, label: eb.label, value: eb.value });
-    else changes.push({ type: "changed", key: eb.key, catKey: eb.catKey, label: eb.label, before: eb.value, after: ea.value });
+    if (eb.compareValue === ea.compareValue) {
+      unchanged.push({ key: eb.key, catKey: eb.catKey, label: eb.label, value: eb.value });
+    } else if (eb.key === "battery.presence" && eb.compareValue === "present" && ea.compareValue === "absent") {
+      changes.push({ type: "removed", key: eb.key, catKey: eb.catKey, label: eb.label, before: eb.value, after: null });
+    } else if (eb.key === "battery.presence" && eb.compareValue === "absent" && ea.compareValue === "present") {
+      changes.push({ type: "added", key: eb.key, catKey: eb.catKey, label: eb.label, before: null, after: ea.value });
+    } else {
+      changes.push({ type: "changed", key: eb.key, catKey: eb.catKey, label: eb.label, before: eb.value, after: ea.value });
+    }
   });
   fa.forEach((ea) => {
     if (!seenA.has(ea.key)) {
@@ -860,8 +873,9 @@ function diffReports(before, after) {
   });
   /* A device that was added or removed as a whole collapses into its
      single presence entry; listing every field of it would be noise. */
-  const isPresence = (k) => /#\d+$/.test(k);
+  const isPresence = (k) => /#\d+$/.test(k) || k === "battery.presence";
   const deviceOf = (k) => {
+    if (k === "battery.designCapacityMWh" || k === "battery.fullChargeCapacityMWh") return "battery.presence";
     const dot = k.lastIndexOf(".");
     if (dot < 0) return null;
     const dev = k.slice(0, dot);
@@ -1017,6 +1031,9 @@ function asReportTemperature(v) {
 function asReportPercent(v) {
   return asRangedReportNumber(v, 0, 100);
 }
+function asReportWearPercent(v) {
+  return asRangedReportNumber(v, 0, 255);
+}
 function sanitizeNumericFields(obj, fields, sanitize) {
   const out = { ...obj };
   fields.forEach((key) => {
@@ -1119,7 +1136,9 @@ function sanitizeReport(rep) {
       sanitizeNumericFields(d, ["sizeBytes"], asNonNegativeReportNumber),
       ["model", "mediaType", "busType"]);
     if (isObjectEntry(disk.smart)) {
-      disk.smart = sanitizeNumericFields(disk.smart, ["powerOnHours", "powerOnCount", "wearPercent", "sparePercent", "totalWrittenBytes"], asNonNegativeReportNumber);
+      disk.smart = sanitizeNumericFields(disk.smart, ["powerOnHours", "powerOnCount", "totalWrittenBytes"], asNonNegativeReportNumber);
+      disk.smart = sanitizeNumericFields(disk.smart, ["wearPercent"], asReportWearPercent);
+      disk.smart = sanitizeNumericFields(disk.smart, ["sparePercent"], asReportPercent);
       disk.smart = sanitizeNumericFields(disk.smart, ["temperatureC"], asReportTemperature);
       disk.smart = sanitizeStringFields(disk.smart, ["status"]);
     } else if (disk.smart !== null && disk.smart !== undefined) {
@@ -1245,7 +1264,7 @@ function buildBiosmanExport(repOverride) {
   const rep = repOverride || state.report;
   if (!rep) return "";
   const mb = rep.motherboard || {};
-  const value = (v) => isNil(v) ? "" : String(v).replace(/[\r\n]+/g, " ").trim();
+  const value = (v) => isNil(v) ? "" : String(v).replace(/[\r\n]+/g, " ");
   return [
     "BASEBOARD_MANUFACTURER=" + value(mb.manufacturer),
     "BASEBOARD_PRODUCT=" + value(mb.product),

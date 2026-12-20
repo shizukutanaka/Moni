@@ -246,6 +246,10 @@ check("collect.ps1 writes moni-report.json", ps1.includes("moni-report.json"));
 check("collect.ps1 writes through a same-directory temporary file before replacement",
   ps1.includes("WriteAllText($TempPath") && ps1.includes("[System.IO.File]::Replace") &&
   ps1.includes("[System.IO.File]::Move"));
+check("collect.ps1 preserves a 0% battery charge as a real value",
+  /chargePercent\s*=\s*Num0-OrNull\s+\$wb\.EstimatedChargeRemaining/.test(ps1));
+check("collect.ps1 preserves zero and negative SMART temperatures as real values",
+  /\$smartTemp\s*=\s*NumSigned-OrNull \(Prop-OrNull \$rc 'Temperature'\)/.test(ps1));
 const opens = (ps1.match(/\{/g) || []).length, closes = (ps1.match(/\}/g) || []).length;
 check("collect.ps1 braces balance", opens === closes, opens + " vs " + closes);
 const po = (ps1.match(/\(/g) || []).length, pc = (ps1.match(/\)/g) || []).length;
@@ -293,6 +297,8 @@ if (fs.existsSync(shPath)) {
   check("collect.sh writes through a same-directory temporary file before rename",
     sh.includes('mktemp "$SCRIPT_DIR/.moni-report.json.tmp.XXXXXX"') &&
     sh.includes('mv -f "$TMP_PATH" "$OUT_PATH"'));
+  check("collect.sh preserves zero-second uptime as a real value",
+    sh.includes('jnum_nonneg "$sys_uptime"'));
   validateBashScript(shPath);
 
   if (process.platform === "linux") validateLiveCollector(shPath, runBashCollector);
@@ -312,7 +318,7 @@ if (fs.existsSync(shPath)) {
         "smartctl 7.4 (fixture)",
         "SMART overall-health self-assessment test result: PASSED",
         "ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE",
-        "  9 Power_On_Hours          0x0032   098   098   000    Old_age   Always       -       3210",
+        "  9 Power_On_Hours          0x0032   098   098   000    Old_age   Always       -       0003210 (130 84 0)",
         " 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       812",
         "194 Temperature_Celsius     0x0022   065   055   000    Old_age   Always       -       42",
         "232 Available_Reservd_Space 0x0033   098   098   010    Pre-fail  Always       -       0",
@@ -352,7 +358,7 @@ if (fs.existsSync(shPath)) {
         "SMART overall-health self-assessment test result: PASSED",
         "SMART/Health Information (NVMe Log 0x02)",
         "Critical Warning:                   0x00",
-        "Temperature:                        36 Celsius",
+        "Temperature:                        -5 Celsius",
         "Available Spare:                    98%",
         "Available Spare Threshold:          10%",
         "Percentage Used:                    12%",
@@ -379,8 +385,8 @@ if (fs.existsSync(shPath)) {
         env: { ...process.env, PATH: binDir + ":" + process.env.PATH } });
       const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
       const smarts = (live.storage.physical || []).map((d) => d.smart).filter(Boolean);
-      const hit = smarts.find((sm) => sm.status === "ok" && sm.temperatureC === 36 &&
-        sm.powerOnHours === 3210 && sm.powerOnCount === 812 && sm.wearPercent === 12 &&
+      const hit = smarts.find((sm) => sm.status === "ok" &&
+        sm.powerOnHours === 3210 && sm.powerOnCount === 812 && sm.temperatureC === -5 && sm.wearPercent === 12 &&
         sm.sparePercent === 98 && sm.totalWrittenBytes === 45898437 * 512000 &&
         sm.unavailableReasons === null);
       check(nvmeFxName, !!hit, "smarts: " + JSON.stringify(smarts.slice(0, 2)));
@@ -416,6 +422,30 @@ if (fs.existsSync(shPath)) {
       fs.rmSync(fx, { recursive: true, force: true });
     } catch (e) {
       check(failedFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+
+    const refreshFxName = "collect.sh preserves fractional display refresh rates (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-refresh-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      fs.writeFileSync(path.join(binDir, "xrandr"), "#!/bin/sh\ncat <<'MONI_EOF'\n" +
+        "eDP-1 connected primary 1920x1080+0+0 300mm x 170mm\n" +
+        "   1920x1080    143.97*+  60.00\n" +
+        "MONI_EOF\n", { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (refresh fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH, DISPLAY: ":99" } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const hit = (live.displays || []).find((d) => d.name === "eDP-1" && d.width === 1920 &&
+        d.height === 1080 && d.refreshRateHz === 143.97);
+      check(refreshFxName, !!hit, "displays: " + JSON.stringify(live.displays));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(refreshFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
     }
 
     const atomicFxName = "collect.sh keeps the previous report when output writing is truncated (fixture)";
@@ -525,6 +555,13 @@ if (biosmanApi) {
     multilineOut.trimEnd().split("\n").length === 4 &&
     multilineOut.includes("BASEBOARD_PRODUCT=Board line 1 Board line 2\n"),
     JSON.stringify(multilineOut));
+
+  const padded = JSON.parse(JSON.stringify(sample));
+  padded.motherboard.manufacturer = "  Sample Board Works  ";
+  const paddedOut = biosmanApi.buildBiosmanExport(padded);
+  check("BIOSMAN export preserves leading and trailing whitespace in collected values",
+    paddedOut.includes("BASEBOARD_MANUFACTURER=  Sample Board Works  \n"),
+    JSON.stringify(paddedOut));
 }
 
 
@@ -1099,6 +1136,28 @@ if (loadApi) {
     loadApi.state.report.battery.designCapacityMWh === 69800 &&
     loadApi.state.report.battery.fullChargeCapacityMWh === 66400);
 
+  const smartPercentRange = JSON.parse(JSON.stringify(sample));
+  smartPercentRange.storage.physical[0].smart.wearPercent = 256;
+  smartPercentRange.storage.physical[0].smart.sparePercent = 101;
+  smartPercentRange.storage.physical[1].smart.wearPercent = 0;
+  smartPercentRange.storage.physical[1].smart.sparePercent = 100;
+  const validWearDisk = JSON.parse(JSON.stringify(smartPercentRange.storage.physical[0]));
+  validWearDisk.smart.wearPercent = 255;
+  validWearDisk.smart.sparePercent = 100;
+  smartPercentRange.storage.physical.push(validWearDisk);
+  const smartPercentRangeIsClean = (r) =>
+    r.storage.physical[0].smart.wearPercent === null &&
+    r.storage.physical[0].smart.sparePercent === null &&
+    r.storage.physical[1].smart.wearPercent === 0 &&
+    r.storage.physical[1].smart.sparePercent === 100 &&
+    r.storage.physical[2].smart.wearPercent === 255 &&
+    r.storage.physical[2].smart.sparePercent === 100;
+  check("sanitizeReport bounds SMART wear and spare percentages while preserving valid endurance values",
+    smartPercentRangeIsClean(loadApi.sanitizeReport(smartPercentRange)));
+  check("parseAndLoad applies SMART percentage bounds",
+    loadApi.parseAndLoad(JSON.stringify(smartPercentRange)) === true &&
+    smartPercentRangeIsClean(loadApi.state.report));
+
   const badStrings = JSON.parse(JSON.stringify(sample));
   badStrings.collectedAt = { unexpected: "object" };
   badStrings.collector = ["not", "a", "string"];
@@ -1255,6 +1314,49 @@ if (loadApi) {
       "null drive: " + JSON.stringify(nullDriveGroup.rows[0].display) +
       ", normal drive: " + JSON.stringify(okDriveGroup.rows[0].display));
 
+    const noPeripheralDescription = JSON.parse(JSON.stringify(sample));
+    noPeripheralDescription.peripherals = [{ name: "Fixture USB Device", description: null }];
+    const peripheralSections = renderApi.buildSections(loadApi.sanitizeReport(noPeripheralDescription));
+    const peripheralRows = peripheralSections.find((section) => section.title === "catPeripherals").groups[0].rows;
+    check("rendering shows a missing peripheral description as unavailable instead of blank",
+      peripheralRows.length === 1 && peripheralRows[0].label === "Fixture USB Device" &&
+      peripheralRows[0].display === "na" && peripheralRows[0].na === true,
+      JSON.stringify(peripheralRows));
+
+    const batteryBefore = JSON.parse(JSON.stringify(sample));
+    batteryBefore.battery = { chargePercent: 80, status: "Discharging", designCapacityMWh: 50000, fullChargeCapacityMWh: 46000 };
+    const batteryAfter = JSON.parse(JSON.stringify(sample));
+    batteryAfter.battery = null;
+    const batteryRemovalDiff = renderApi.diffReports(batteryBefore, batteryAfter);
+    const batteryRemovalChanges = batteryRemovalDiff.changes.filter((c) => c.catKey === "catBattery");
+    const batteryAdditionDiff = renderApi.diffReports(batteryAfter, batteryBefore);
+    const batteryAdditionChanges = batteryAdditionDiff.changes.filter((c) => c.catKey === "catBattery");
+    check("an added or removed battery collapses to one device entry in the diff",
+      batteryRemovalChanges.length === 1 &&
+      batteryRemovalChanges[0].type === "removed" &&
+      batteryRemovalChanges[0].key === "battery.presence" &&
+      batteryAdditionChanges.length === 1 &&
+      batteryAdditionChanges[0].type === "added" &&
+      batteryAdditionChanges[0].key === "battery.presence",
+      JSON.stringify({
+        removed: batteryRemovalChanges.map((c) => c.type + ":" + c.key),
+        added: batteryAdditionChanges.map((c) => c.type + ":" + c.key)
+      }));
+    const noBatteryDiff = renderApi.diffReports(batteryAfter, batteryAfter);
+    check("two battery-free reports keep battery absence in the unchanged entries",
+      noBatteryDiff.changes.filter((c) => c.catKey === "catBattery").length === 0 &&
+      noBatteryDiff.unchanged.some((c) => c.key === "battery.presence"),
+      JSON.stringify({ changes: noBatteryDiff.changes.filter((c) => c.catKey === "catBattery"), unchanged: noBatteryDiff.unchanged.filter((c) => c.key === "battery.presence") }));
+
+    const memoryBefore = JSON.parse(JSON.stringify(sample));
+    const memoryAfter = JSON.parse(JSON.stringify(sample));
+    memoryAfter.memory.totalBytes += 1;
+    const memoryPrecisionDiff = renderApi.diffReports(memoryBefore, memoryAfter);
+    check("byte-sized memory changes are compared exactly even when the display rounding is unchanged",
+      memoryPrecisionDiff.changes.some((c) => c.type === "changed" && c.key === "memory.totalBytes") &&
+      !memoryPrecisionDiff.unchanged.some((c) => c.key === "memory.totalBytes"),
+      JSON.stringify(memoryPrecisionDiff.changes.filter((c) => c.key === "memory.totalBytes")));
+
     const smartSections = renderApi.buildSections(loadApi.sanitizeReport(JSON.parse(JSON.stringify(sample))));
     const physicalGroup = smartSections.find((section) => section.title === "catStorage")
       .groups.find((group) => group.subtitle === "fPhysicalDisks");
@@ -1288,6 +1390,12 @@ if (fs.existsSync(macPath)) {
   check("collect-mac.sh writes through a same-directory temporary file before rename",
     mac.includes('mktemp "$SCRIPT_DIR/.moni-report.json.tmp.XXXXXX"') &&
     mac.includes('mv -f "$TMP_PATH" "$OUT_PATH"'));
+  check("collect-mac.sh preserves zero-second uptime as a real value",
+    mac.includes('jnum_nonneg "$sys_uptime"') &&
+    mac.includes('"$now_sec" -ge "$boot_sec"'));
+  check("collect-mac.sh preserves fractional display refresh rates",
+    mac.includes('jnum_pos_decimal "$d_ref"') &&
+    !mac.includes("ref = int(s)"));
   validateBashScript(macPath);
 
   const macSamplePath = path.join(root, "tests", "sample-report-mac.json");
