@@ -448,6 +448,56 @@ if (fs.existsSync(shPath)) {
       check(refreshFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
     }
 
+    const interlacedFxName = "collect.sh preserves interlaced display modes as numeric resolution (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-interlaced-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      fs.writeFileSync(path.join(binDir, "xrandr"), "#!/bin/sh\ncat <<'MONI_EOF'\n" +
+        "eDP-1 connected primary 1920x1080+0+0 300mm x 170mm\n" +
+        "   1920x1080i   60.00*+  50.00\n" +
+        "MONI_EOF\n", { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (interlaced fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH, DISPLAY: ":99" } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const hit = (live.displays || []).find((d) => d.name === "eDP-1" && d.width === 1920 &&
+        d.height === 1080 && d.refreshRateHz === 60);
+      check(interlacedFxName, !!hit, "displays: " + JSON.stringify(live.displays));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(interlacedFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+
+    const zramFxName = "collect.sh does not report RAM-backed zram as a physical disk (fixture)";
+    try {
+      const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-zram-fixture-"));
+      const binDir = path.join(fx, "bin");
+      fs.mkdirSync(binDir);
+      fs.writeFileSync(path.join(binDir, "smartctl"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(binDir, "lsblk"),
+        "#!/bin/sh\ncase \" $* \" in *LABEL*) exit 0 ;;\nesac\n" +
+        "echo 'NAME=\"zram0\" MODEL=\"\" SIZE=\"2147483648\" TRAN=\"\" ROTA=\"0\" TYPE=\"disk\"'\n" +
+        "echo 'NAME=\"sda\" MODEL=\"Fixture SSD\" SIZE=\"500107862016\" TRAN=\"sata\" ROTA=\"0\" TYPE=\"disk\"'\n",
+        { mode: 0o755 });
+      const scriptDir = path.join(fx, "Moni (zram fixture)");
+      fs.mkdirSync(scriptDir);
+      const script = path.join(scriptDir, "collect.sh");
+      fs.copyFileSync(shPath, script);
+      execFileSync(bash, [script], { stdio: "ignore", timeout: 60000,
+        env: { ...process.env, PATH: binDir + ":" + process.env.PATH } });
+      const live = JSON.parse(fs.readFileSync(path.join(scriptDir, "moni-report.json"), "utf8").replace(/^\uFEFF/, ""));
+      const names = (live.storage.physical || []).map((d) => d.model);
+      check(zramFxName, names.length === 1 && names[0] === "Fixture SSD",
+        "physical: " + JSON.stringify(live.storage.physical));
+      fs.rmSync(fx, { recursive: true, force: true });
+    } catch (e) {
+      check(zramFxName, false, String(e.code ?? e.signal ?? e.status ?? e.name));
+    }
+
     const atomicFxName = "collect.sh keeps the previous report when output writing is truncated (fixture)";
     try {
       const fx = fs.mkdtempSync(path.join(os.tmpdir(), "moni-atomic-fixture-"));
@@ -648,6 +698,9 @@ if (langApi) {
     langApi.elements.errBanner.textContent === "" &&
     langApi.elements.errBanner.style.display === "none");
 }
+
+check("format rejection message does not claim that display is attempted",
+  !html.includes('表示は試みます') && !html.includes('Trying to display it anyway'));
 
 /* 8b. viewer load hardening: reject non-reports and sanitize malformed entries */
 const loadPathStart = html.indexOf("function isObjectEntry");
@@ -1357,6 +1410,22 @@ if (loadApi) {
       !memoryPrecisionDiff.unchanged.some((c) => c.key === "memory.totalBytes"),
       JSON.stringify(memoryPrecisionDiff.changes.filter((c) => c.key === "memory.totalBytes")));
 
+    const emptyIpSections = renderApi.buildSections(loadApi.sanitizeReport(JSON.parse(JSON.stringify(sample))));
+    const emptyIpNetworkGroup = emptyIpSections.find((section) => section.title === "catNetwork")
+      .groups.find((group) => group.subtitle === "Wi-Fi");
+    const emptyIpv4Row = emptyIpNetworkGroup.rows.find((r) => r.label === "fIpv4");
+    const emptyIpv6Row = emptyIpNetworkGroup.rows.find((r) => r.label === "fIpv6");
+    const emptyIpFlat = renderApi.flattenReport(loadApi.sanitizeReport(JSON.parse(JSON.stringify(sample))));
+    const emptyIpv4DiffItem = emptyIpFlat.find((item) => item.key === "network|Wi-Fi#0.ipv4");
+    const emptyIpv6DiffItem = emptyIpFlat.find((item) => item.key === "network|Wi-Fi#0.ipv6");
+    check("rendering and diff show an interface with no collected IP addresses as none, not unavailable",
+      emptyIpv4Row.display === "none" && emptyIpv4Row.na === false &&
+      emptyIpv6Row.display === "none" && emptyIpv6Row.na === false &&
+      emptyIpv4DiffItem.value === "none" && emptyIpv4DiffItem.compareValue === "none" &&
+      emptyIpv6DiffItem.value === "none" && emptyIpv6DiffItem.compareValue === "none",
+      "ipv4: " + JSON.stringify(emptyIpv4Row) + ", ipv6: " + JSON.stringify(emptyIpv6Row) +
+      ", diff: " + JSON.stringify([emptyIpv4DiffItem, emptyIpv6DiffItem]));
+
     const smartSections = renderApi.buildSections(loadApi.sanitizeReport(JSON.parse(JSON.stringify(sample))));
     const physicalGroup = smartSections.find((section) => section.title === "catStorage")
       .groups.find((group) => group.subtitle === "fPhysicalDisks");
@@ -1452,6 +1521,40 @@ if (guardApi) {
     guardApi.reportFileTooLarge(undefined) === false &&
     guardApi.reportFileTooLarge("3145729") === false);
 }
+const decodeStart = mainJs.indexOf("function decodeReportFileText");
+const decodeEnd = decodeStart >= 0 ? mainJs.indexOf("\n}", decodeStart) : -1;
+const decodeSrc = decodeStart >= 0 && decodeEnd > decodeStart ? mainJs.slice(decodeStart, decodeEnd + 2) : "";
+let decodeApi = null, decodeApiError = "";
+if (decodeSrc) {
+  try {
+    decodeApi = new Function(`
+      "use strict";
+      ${decodeSrc}
+      return { decodeReportFileText };
+    `)();
+  } catch (e) {
+    decodeApiError = String(e && e.message || e);
+  }
+}
+check("desktop shell report text decoder evaluates in isolation", !!decodeApi, decodeApiError);
+if (decodeApi) {
+  const jsonText = '{"format":"moni-report","version":1}';
+  const utf8 = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(jsonText, "utf8")]);
+  const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(jsonText, "utf16le")]);
+  const beBody = Buffer.alloc(jsonText.length * 2);
+  for (let i = 0; i < jsonText.length; i++) {
+    beBody[i * 2] = 0;
+    beBody[i * 2 + 1] = jsonText.charCodeAt(i);
+  }
+  const be = Buffer.concat([Buffer.from([0xfe, 0xff]), beBody]);
+  check("desktop shell decodes UTF-8, UTF-16LE and UTF-16BE reports like the browser paths",
+    decodeApi.decodeReportFileText(utf8) === jsonText &&
+    decodeApi.decodeReportFileText(le) === jsonText &&
+    decodeApi.decodeReportFileText(be) === jsonText,
+    JSON.stringify([decodeApi.decodeReportFileText(utf8), decodeApi.decodeReportFileText(le), decodeApi.decodeReportFileText(be)]));
+}
+check("desktop shell routes command-line report bytes through the text decoder",
+  mainJs.includes("text = decodeReportFileText(fs.readFileSync(reportPath));"));
 const loadHandlerStart = mainJs.indexOf("did-finish-load");
 const loadHandler = loadHandlerStart >= 0 ? mainJs.slice(loadHandlerStart) : "";
 check("desktop shell checks the report file size before readFileSync",

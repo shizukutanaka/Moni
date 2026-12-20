@@ -36,6 +36,16 @@ function reportFileTooLarge(size) {
   return typeof size === "number" && size > MAX_REPORT_FILE_BYTES;
 }
 
+function decodeReportFileText(buffer) {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(buffer);
+  }
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(buffer);
+  }
+  return new TextDecoder("utf-8").decode(buffer);
+}
+
 function reportPathFromArgv(argv) {
   for (const arg of argv.slice(1)) {
     if (typeof arg === "string" && !arg.startsWith("-") && arg.toLowerCase().endsWith(".json")) {
@@ -76,7 +86,7 @@ function createWindow() {
         dialog.showErrorBox("Moni", "The report file is too large:\n" + reportPath);
         return;
       }
-      text = fs.readFileSync(reportPath, "utf8");
+      text = decodeReportFileText(fs.readFileSync(reportPath));
     } catch (err) {
       console.error("Moni desktop: could not read report file " + reportPath + ": " + err.message);
       dialog.showErrorBox("Moni", "Could not read the report file:\n" + reportPath);

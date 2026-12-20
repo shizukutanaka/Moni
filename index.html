@@ -261,7 +261,7 @@ const I18N = {
     metaCollected: "収集日時",
     metaCollector: "収集元",
     errParse: "JSON として読み取れませんでした。ファイルの内容を確認してください。",
-    errFormat: "moni-report 形式ではない可能性があります（format フィールドが一致しません）。表示は試みます。",
+    errFormat: "moni-report 形式ではありません（format フィールドが一致しません）。表示できません。",
     errVersion: "対応していないバージョンの moni-report です（version が 1 ではありません）。",
     errTooLarge: "ファイルが大きすぎます。moni-report の JSON ファイルかどうかを確認してください。",
     errRead: "ファイルの読み取りに失敗しました。ファイルが開ける状態か確認してください。",
@@ -393,7 +393,7 @@ const I18N = {
     metaCollected: "Collected at",
     metaCollector: "Collector",
     errParse: "Could not parse the input as JSON. Please check the file contents.",
-    errFormat: "This may not be a moni-report file (the format field does not match). Trying to display it anyway.",
+    errFormat: "This is not a moni-report file (the format field does not match) and cannot be displayed.",
     errVersion: "Unsupported moni-report version (version is not 1).",
     errTooLarge: "The file is too large. Please check that it is a moni-report JSON file.",
     errRead: "The file could not be read. Please check that the file can be opened.",
@@ -670,8 +670,8 @@ function buildSections(rep) {
     rows: [
       row(t("fDesc"), n.description),
       row(t("fStatus"), n.status),
-      row(t("fIpv4"), (n.ipv4 || []).join(", ") || null),
-      row(t("fIpv6"), (n.ipv6 || []).join(", ") || null),
+      row(t("fIpv4"), (n.ipv4 || []).join(", ") || t("none")),
+      row(t("fIpv6"), (n.ipv6 || []).join(", ") || t("none")),
       row(t("fMac"), n.macAddress),
       row(t("fLinkSpeed"), isNil(n.linkSpeedMbps) ? null : n.linkSpeedMbps + " Mbps")
     ]
@@ -811,8 +811,8 @@ function flattenReport(rep) {
     const g = grp(t("catNetwork"), n.name);
     push(id, "catNetwork", g, t("diffPresent"));
     push(id + ".description", "catNetwork", g + " / " + t("fDesc"), n.description);
-    push(id + ".ipv4", "catNetwork", g + " / " + t("fIpv4"), (n.ipv4 || []).join(", ") || null);
-    push(id + ".ipv6", "catNetwork", g + " / " + t("fIpv6"), (n.ipv6 || []).join(", ") || null);
+    push(id + ".ipv4", "catNetwork", g + " / " + t("fIpv4"), (n.ipv4 || []).join(", ") || t("none"));
+    push(id + ".ipv6", "catNetwork", g + " / " + t("fIpv6"), (n.ipv6 || []).join(", ") || t("none"));
     push(id + ".macAddress", "catNetwork", g + " / " + t("fMac"), n.macAddress);
     push(id + ".linkSpeedMbps", "catNetwork", g + " / " + t("fLinkSpeed"), isNil(n.linkSpeedMbps) ? null : n.linkSpeedMbps + " Mbps");
   });
