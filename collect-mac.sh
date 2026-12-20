@@ -66,18 +66,44 @@ jstr_plain() { # string or null (only emptiness counts as missing)
   printf '"%s"' "$(jescape "$v")"
 }
 
+jnum_canon() {
+  local v="$1"
+  while [ "${v#0}" != "$v" ]; do v="${v#0}"; done
+  if [ -z "$v" ]; then v=0; fi
+  printf '%s' "$v"
+}
+
 jnum_pos() { # positive integer or null
   case "$1" in
     '' | *[!0-9]*) printf 'null' ;;
-    *) if [ "$1" -gt 0 ] 2>/dev/null; then printf '%s' "$1"; else printf 'null'; fi ;;
+    *)
+      local v="$(jnum_canon "$1")"
+      if [ "$v" != "0" ]; then printf '%s' "$v"; else printf 'null'; fi ;;
   esac
 }
 
 jnum_nonneg() { # non-negative integer or null (0 is a real value here)
   case "$1" in
     '' | *[!0-9]*) printf 'null' ;;
-    *) printf '%s' "$1" ;;
+    *) jnum_canon "$1" ;;
   esac
+}
+
+jnum_pos_decimal() {
+  case "$1" in
+    '' | *[!0-9.]* | *.*.* | .* | *.) printf 'null'; return ;;
+  esac
+  local whole="${1%%.*}" frac="" v
+  whole="$(jnum_canon "$whole")"
+  case "$1" in
+    *.*) frac=".${1#*.}" ;;
+  esac
+  v="$whole$frac"
+  if awk -v v="$v" 'BEGIN { exit (v + 0 > 0) ? 0 : 1 }' 2>/dev/null; then
+    printf '%s' "$v"
+  else
+    printf 'null'
+  fi
 }
 
 join_fragments() { # join "$@" with commas (JSON array elements)
@@ -117,12 +143,12 @@ case "$boot_sec" in
     now_sec="$(date +%s 2>/dev/null)"
     case "$now_sec" in
       '' | *[!0-9]*) ;;
-      *) if [ "$now_sec" -gt "$boot_sec" ] 2>/dev/null; then sys_uptime=$((now_sec - boot_sec)); fi ;;
+      *) if [ "$now_sec" -ge "$boot_sec" ] 2>/dev/null; then sys_uptime=$((now_sec - boot_sec)); fi ;;
     esac
     ;;
 esac
 
-system_json="{\"computerName\":$(jstr_plain "$sys_computer"),\"manufacturer\":$(jstr_plain "$sys_manufacturer"),\"model\":$(jstr_plain "$sys_model"),\"osName\":$(jstr_plain "$sys_os_name"),\"osVersion\":$(jstr_plain "$sys_os_version"),\"osBuild\":$(jstr_plain "$sys_os_build"),\"uptimeSeconds\":$(jnum_pos "$sys_uptime")}"
+system_json="{\"computerName\":$(jstr_plain "$sys_computer"),\"manufacturer\":$(jstr_plain "$sys_manufacturer"),\"model\":$(jstr_plain "$sys_model"),\"osName\":$(jstr_plain "$sys_os_name"),\"osVersion\":$(jstr_plain "$sys_os_version"),\"osBuild\":$(jstr_plain "$sys_os_build"),\"uptimeSeconds\":$(jnum_nonneg "$sys_uptime")}"
 
 # ---------- CPU ----------
 # Intel Macs expose the brand string via sysctl; Apple silicon Macs do
@@ -257,7 +283,7 @@ disp_tsv="$(printf '%s\n' "$sp_displays" | awk '
     if (ref == "" && match($0, /@[[:space:]]*[0-9.]+[[:space:]]*Hz/)) {
       s = substr($0, RSTART, RLENGTH)
       gsub(/[@ Hz]/, "", s)
-      ref = int(s)
+      ref = s
     }
   }
   END { flush() }
@@ -265,7 +291,7 @@ disp_tsv="$(printf '%s\n' "$sp_displays" | awk '
 if [ -n "$disp_tsv" ]; then
   while IFS="$(printf '\t')" read -r d_name d_w d_h d_ref; do
     [ -n "$d_name" ] || continue
-    disp_fragments+=("{\"name\":$(jstr_plain "$d_name"),\"width\":$(jnum_pos "$d_w"),\"height\":$(jnum_pos "$d_h"),\"refreshRateHz\":$(jnum_pos "$d_ref")}")
+    disp_fragments+=("{\"name\":$(jstr_plain "$d_name"),\"width\":$(jnum_pos "$d_w"),\"height\":$(jnum_pos "$d_h"),\"refreshRateHz\":$(jnum_pos_decimal "$d_ref")}")
   done <<EOF
 $disp_tsv
 EOF

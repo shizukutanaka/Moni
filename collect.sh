@@ -69,18 +69,57 @@ jstr_plain() { # string or null (only emptiness counts as missing)
   printf '"%s"' "$(jescape "$v")"
 }
 
+jnum_canon() {
+  local v="$1"
+  while [ "${v#0}" != "$v" ]; do v="${v#0}"; done
+  if [ -z "$v" ]; then v=0; fi
+  printf '%s' "$v"
+}
+
 jnum_pos() { # positive integer or null
   case "$1" in
     '' | *[!0-9]*) printf 'null' ;;
-    *) if [ "$1" -gt 0 ] 2>/dev/null; then printf '%s' "$1"; else printf 'null'; fi ;;
+    *)
+      local v="$(jnum_canon "$1")"
+      if [ "$v" != "0" ]; then printf '%s' "$v"; else printf 'null'; fi ;;
   esac
 }
 
 jnum_nonneg() { # non-negative integer or null (0 is a real value here)
   case "$1" in
     '' | *[!0-9]*) printf 'null' ;;
-    *) printf '%s' "$1" ;;
+    *) jnum_canon "$1" ;;
   esac
+}
+
+jnum_int() {
+  local sign="" digits="$1"
+  case "$digits" in
+    -*) sign="-"; digits="${digits#-}" ;;
+  esac
+  case "$digits" in
+    '' | *[!0-9]*) printf 'null'; return ;;
+  esac
+  digits="$(jnum_canon "$digits")"
+  if [ "$digits" = "0" ]; then sign=""; fi
+  printf '%s%s' "$sign" "$digits"
+}
+
+jnum_pos_decimal() {
+  case "$1" in
+    '' | *[!0-9.]* | *.*.* | .* | *.) printf 'null'; return ;;
+  esac
+  local whole="${1%%.*}" frac="" v
+  whole="$(jnum_canon "$whole")"
+  case "$1" in
+    *.*) frac=".${1#*.}" ;;
+  esac
+  v="$whole$frac"
+  if awk -v v="$v" 'BEGIN { exit (v + 0 > 0) ? 0 : 1 }' 2>/dev/null; then
+    printf '%s' "$v"
+  else
+    printf 'null'
+  fi
 }
 
 join_fragments() { # join "$@" with commas (JSON array elements)
@@ -120,7 +159,7 @@ sys_os_version="$(osr_get VERSION_ID)"
 sys_os_build="$(uname -r 2>/dev/null)"
 sys_uptime="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null)"
 
-system_json="{\"computerName\":$(jstr_plain "$sys_computer"),\"manufacturer\":$(jstr "$sys_manufacturer"),\"model\":$(jstr "$sys_model"),\"osName\":$(jstr_plain "$sys_os_name"),\"osVersion\":$(jstr_plain "$sys_os_version"),\"osBuild\":$(jstr_plain "$sys_os_build"),\"uptimeSeconds\":$(jnum_pos "$sys_uptime")}"
+system_json="{\"computerName\":$(jstr_plain "$sys_computer"),\"manufacturer\":$(jstr "$sys_manufacturer"),\"model\":$(jstr "$sys_model"),\"osName\":$(jstr_plain "$sys_os_name"),\"osVersion\":$(jstr_plain "$sys_os_version"),\"osBuild\":$(jstr_plain "$sys_os_build"),\"uptimeSeconds\":$(jnum_nonneg "$sys_uptime")}"
 
 # ---------- CPU ----------
 cpu_name="$(awk -F: '/^model name/{v=$2; sub(/^[ \t]+/, "", v); print v; exit}' /proc/cpuinfo 2>/dev/null)"
@@ -386,7 +425,7 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
       *FAILED*) status="critical" ;;
     esac
     # NVMe health log lines ("Temperature: 36 Celsius" and friends).
-    temp="$(printf '%s\n' "$out" | sed -n 's/^Temperature:[[:space:]]*\([0-9][0-9]*\)[[:space:]].*/\1/p' | head -n 1)"
+    temp="$(printf '%s\n' "$out" | sed -n 's/^Temperature:[[:space:]]*\([-0-9][0-9]*\)[[:space:]].*/\1/p' | head -n 1)"
     hours="$(printf '%s\n' "$out" | sed -n 's/^Power On Hours:[[:space:]]*\([0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
     count="$(printf '%s\n' "$out" | sed -n 's/^Power Cycles:[[:space:]]*\([0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
     # NVMe health log: wear and spare are percentages; "Data Units
@@ -396,15 +435,15 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
     local units="$(printf '%s\n' "$out" | sed -n 's/^Data Units Written:[[:space:]]*\([0-9,][0-9,]*\).*/\1/p' | head -n 1 | tr -d ',')"
     if [ -n "$units" ]; then written=$((10#$units * 512000)); fi
     # ATA attribute table (194 = temperature, 9 = power-on hours,
-    # 12 = power cycle count); the raw value is the last column.
+    # 12 = power cycle count); the first RAW_VALUE token is the value.
     if [ -z "$temp" ]; then
-      temp="$(printf '%s\n' "$out" | awk '$1 == "194" { for (i = NF; i >= 1; i--) if ($i ~ /^[0-9]+$/) { print $i; exit } }')"
+      temp="$(printf '%s\n' "$out" | awk '$1 == "194" { v = $10; if (v ~ /^-?[0-9]+$/) { print v; exit } }')"
     fi
     if [ -z "$hours" ]; then
-      hours="$(printf '%s\n' "$out" | awk '$1 == "9" && /Power_On_Hours/ { print $NF; exit }')"
+      hours="$(printf '%s\n' "$out" | awk '$1 == "9" && /Power_On_Hours/ { v = $10; if (v ~ /^[0-9]+$/) { print v; exit } }')"
     fi
     if [ -z "$count" ]; then
-      count="$(printf '%s\n' "$out" | awk '$1 == "12" && /Power_Cycle_Count/ { print $NF; exit }')"
+      count="$(printf '%s\n' "$out" | awk '$1 == "12" && /Power_Cycle_Count/ { v = $10; if (v ~ /^[0-9]+$/) { print v; exit } }')"
     fi
     # ATA wear/spare/written: attribute 233 (Media_Wearout_Indicator)
     # counts down from 100 in its VALUE column, so wear is 100 minus
@@ -423,7 +462,7 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
       case "$ars" in '' | *[!0-9]*) : ;; *) spare=$((10#$ars)) ;; esac
     fi
     if [ -z "$written" ]; then
-      local lbaw="$(printf '%s\n' "$out" | awk '($1 == "241" || $1 == "246") && /Total_LBAs_Written/ { print $NF; exit }')"
+      local lbaw="$(printf '%s\n' "$out" | awk '($1 == "241" || $1 == "246") && /Total_LBAs_Written/ { v = $10; if (v ~ /^[0-9]+$/) { print v; exit } }')"
       case "$lbaw" in '' | *[!0-9]*) : ;; *) written=$((10#$lbaw * 512)) ;; esac
     fi
   fi
@@ -447,7 +486,7 @@ smart_json_for() { # $1 = device name (e.g. sda, nvme0n1) -> JSON object
   reasons="$(smart_append_reason "$reasons" totalWrittenBytes "$written" "$base_reason")"
   if [ -n "$reasons" ]; then reasons_json="{$reasons}"; fi
   printf '{"status":%s,"temperatureC":%s,"powerOnHours":%s,"powerOnCount":%s,"wearPercent":%s,"sparePercent":%s,"totalWrittenBytes":%s,"unavailableReasons":%s}' \
-    "$status_json" "$(jnum_nonneg "$temp")" "$(jnum_nonneg "$hours")" "$(jnum_nonneg "$count")" \
+    "$status_json" "$(jnum_int "$temp")" "$(jnum_nonneg "$hours")" "$(jnum_nonneg "$count")" \
     "$(jnum_nonneg "$wear")" "$(jnum_nonneg "$spare")" "$(jnum_nonneg "$written")" "$reasons_json"
 }
 
@@ -633,9 +672,8 @@ if [ -n "${DISPLAY:-}" ] && command -v xrandr >/dev/null 2>&1; then
             ref_tok="$(printf '%s' "$line" | awk '{for (i = 2; i <= NF; i++) if ($i ~ /\*/) {print $i; exit}}')"
             dw="${mode_tok%%x*}"; dh="${mode_tok##*x}"
             dref="$(printf '%s' "$ref_tok" | tr -d '*+')"
-            dref_int="${dref%%.*}"
             if [ -n "$cur_name" ]; then
-              disp_fragments+=("{\"name\":$(jstr_plain "$cur_name"),\"width\":$(jnum_pos "$dw"),\"height\":$(jnum_pos "$dh"),\"refreshRateHz\":$(jnum_pos "$dref_int")}")
+              disp_fragments+=("{\"name\":$(jstr_plain "$cur_name"),\"width\":$(jnum_pos "$dw"),\"height\":$(jnum_pos "$dh"),\"refreshRateHz\":$(jnum_pos_decimal "$dref")}")
               cur_name=""
             fi
             ;;
