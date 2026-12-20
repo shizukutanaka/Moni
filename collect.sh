@@ -508,7 +508,7 @@ if command -v lsblk >/dev/null 2>&1; then
     d_type="$(get_pair TYPE)"
     [ "$d_type" = "disk" ] || continue
     d_name="$(get_pair NAME)"
-    case "$d_name" in loop*) continue ;; esac
+    case "$d_name" in loop* | ram* | zram* | dm-* | sr*) continue ;; esac
     d_model="$(get_pair MODEL)"
     if [ -z "$(trim "$d_model")" ]; then
       d_model="$(read_file "/sys/class/block/$d_name/device/model")"
@@ -550,7 +550,7 @@ else
   for blk in /sys/class/block/*; do
     [ -e "$blk/size" ] || continue
     bname="$(basename "$blk")"
-    case "$bname" in loop* | ram* | dm-* | sr*) continue ;; esac
+    case "$bname" in loop* | ram* | zram* | dm-* | sr*) continue ;; esac
     sectors="$(trim "$(read_file "$blk/size")")"
     case "$sectors" in '' | *[!0-9]*) continue ;; esac
     lbs="$(trim "$(read_file "$blk/queue/logical_block_size")")"
@@ -663,6 +663,8 @@ if [ -n "${DISPLAY:-}" ] && command -v xrandr >/dev/null 2>&1; then
     case "$line" in
       *" connected "*)
         cur_name="$(printf '%s' "$line" | awk '{print $1}')"
+        geom_tok="$(printf '%s' "$line" | awk '{for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+/) {print $i; exit}}')"
+        cur_geom="${geom_tok%%+*}"
         ;;
       ' '*)
         # Indented mode line; the current mode is marked with '*'.
@@ -670,7 +672,11 @@ if [ -n "${DISPLAY:-}" ] && command -v xrandr >/dev/null 2>&1; then
           *"*"*)
             mode_tok="$(printf '%s' "$line" | awk '{print $1}')"
             ref_tok="$(printf '%s' "$line" | awk '{for (i = 2; i <= NF; i++) if ($i ~ /\*/) {print $i; exit}}')"
-            dw="${mode_tok%%x*}"; dh="${mode_tok##*x}"
+            mode_h="${mode_tok##*x}"
+            case "$mode_h" in [0-9]*i) mode_h="${mode_h%i}" ;; esac
+            dw="${cur_geom%%x*}"; dh="${cur_geom##*x}"
+            [ -n "$dw" ] || dw="${mode_tok%%x*}"
+            [ -n "$dh" ] || dh="$mode_h"
             dref="$(printf '%s' "$ref_tok" | tr -d '*+')"
             if [ -n "$cur_name" ]; then
               disp_fragments+=("{\"name\":$(jstr_plain "$cur_name"),\"width\":$(jnum_pos "$dw"),\"height\":$(jnum_pos "$dh"),\"refreshRateHz\":$(jnum_pos_decimal "$dref")}")
